@@ -5330,7 +5330,14 @@ void sub_GAME_7F068508(GUNHAND handnum, f32 floor_y_pos)
 #endif
     f32 rand;
     s32 new_var; /* dead but declared on EU — still reserves its frame slot */
+#ifdef PORT
+    /* frac is multiplied by 0.0f before assignment (`casing->vel.z = frac * 0.0f`);
+     * uninitialized stack NaN/Inf turns vel.z into NaN, which spreads through
+     * mtx4RotateVecInPlace into pos and prevents the casing from ever despawning. */
+    f32 frac = 0.0f;
+#else
     f32 frac;
+#endif
 #if VERSION_EU
     s32 randlimit;
 #endif
@@ -5656,7 +5663,14 @@ void sub_GAME_7F068508(GUNHAND handnum, f32 floor_y_pos)
 #endif
     f32 rand;
     s32 new_var; /* dead but declared on EU — still reserves its frame slot */
+#ifdef PORT
+    /* frac is multiplied by 0.0f before assignment (`casing->vel.z = frac * 0.0f`);
+     * uninitialized stack NaN/Inf turns vel.z into NaN, which spreads through
+     * mtx4RotateVecInPlace into pos and prevents the casing from ever despawning. */
+    f32 frac = 0.0f;
+#else
     f32 frac;
+#endif
 #if VERSION_EU
     s32 randlimit;
 #endif

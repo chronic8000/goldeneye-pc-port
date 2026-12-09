@@ -58,6 +58,7 @@
 #include "stan.h"
 #include "initanitable.h"
 #include "chrobjdata.h"   /* c_item_entries (the body table) */
+#include "bondconstants.h"
 
 extern s32 g_StageNum;
 
@@ -67,6 +68,7 @@ extern void play_sound_for_shot_actor(ChrRecord *chr);
 extern void *bullet_spark_create(coord3d *pos, s32 count, f32 size, s16 room);
 extern PropRecord *chrSpawnAtCoord(s32 bodynum, s32 headnum, coord3d *pos, StandTile *stan,
                                    f32 angle, AIListRecord *ailist, s32 spawnflags);
+extern PropRecord *chrGiveWeapon(ChrRecord *self, s32 PropID, ITEM_IDS ItemID, s32 flags);
 
 /* ------------------------------------------------------------------ */
 /* D1077 H8                                                            */
@@ -374,6 +376,35 @@ static u32 s_cliFrames, s_cliSnaps, s_cliMalformed, s_cliUnknown, s_cliCorr,
            s_cliBodyMismatch, s_cliBadAnim, s_cliBadVal;
 static u32 s_cliBytes, s_cliLogFrame, s_cliSpawned, s_cliSpawnFail, s_cliBlind;
 
+/* D1249: walk every non-viewer chr and drop puppet acts that need a union the
+ * snapshot path never filled. Called from netplayDeactivate on the client
+ * before co-op gates flip back to solo form. */
+void netChrClientSanitiseActions(void)
+{
+    int i, n = 0;
+
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        u8 act;
+
+        if (c->model == NULL || c->prop == NULL || c->prop->type == PROP_TYPE_VIEWER)
+            continue;
+        act = (u8)c->actiontype;
+        if (act == ACT_STAND || act == ACT_DEAD || act == ACT_NULL || act == ACT_INIT)
+            continue;
+        memset((void *)&c->act_init, 0, (size_t)((u8 *)&c->sumground - (u8 *)&c->act_init));
+        if (act == ACT_DIE)
+            c->actiontype = ACT_DEAD;
+        else
+            c->actiontype = ACT_STAND;
+        n++;
+    }
+    if (n > 0)
+        sysLogPrintf(LOG_NOTE,
+            "NETSNAP: sanitised %d puppet action(s) before local sim resumes "
+            "(D1249)", n);
+}
+
 void netChrStageReset(void)
 {
     memset(s_hm, 0, sizeof(s_hm));
@@ -508,6 +539,22 @@ static int ncAnimValid(u16 id)
     return a->unk04 >= 1 && a->unk04 < 4096;
 }
 
+/* D1252: host encodes held-hand presence bits but the client never created the
+ * weapon props. Reinforcements from ncSpawnUnknown had none; setup guards whose
+ * local AI equip path never ran (client is a puppet) also stayed empty-handed.
+ * Mate screenshots + NETSNAP fire=0. Until the wire carries the real ITEM id,
+ * equip a KF7 Soviet stand-in so the body holds *something* and muzzle flash
+ * can run. Left-hand flag matches the clone path (0x10000000). */
+static void ncEnsureHeldWeapons(ChrRecord *c, u8 held)
+{
+    if (c == NULL)
+        return;
+    if ((held & 1) && c->weapons_held[GUNRIGHT] == NULL)
+        (void)chrGiveWeapon(c, PROP_CHRKALASH, ITEM_AK47, 0);
+    if ((held & 2) && c->weapons_held[GUNLEFT] == NULL)
+        (void)chrGiveWeapon(c, PROP_CHRKALASH, ITEM_AK47, 0x10000000);
+}
+
 static void ncApplyEvents(ChrRecord *c, u8 ev)
 {
     if (ev & EV_HIT) {
@@ -600,6 +647,7 @@ static int ncSpawnUnknown(int chrnum, const NetEnt *e)
         return -1;
     }
     prop->chr->chrnum = (s16)chrnum;
+    ncEnsureHeldWeapons(prop->chr, st[s_off[F_HEALTH] + 1]);
     for (i = 0; i < g_NumChrSlots; i++) {
         if (&g_ChrSlots[i] == prop->chr) {
             s_cliSpawned++;
@@ -646,11 +694,23 @@ static void ncApplyOne(ChrRecord *c, const NetEnt *lo, const NetEnt *hi, f32 t)
         cm->hiddenDrop = drop;
     }
     c->fadealpha = st[s_off[F_FLAGS] + 3];
+    ncEnsureHeldWeapons(c, st[s_off[F_HEALTH] + 1]);
 
     if (act < ACT_TYPE_MAX && (u8)c->actiontype != act) {
-        /* the action union is per-action state the client never builds: zero it */
+        /* the action union is per-action state the client never builds: zero it.
+         * D1249: do NOT install acts that tick through that union (ATTACK*,
+         * GOPOS, PATROL, ...). While co-op is live, coopChrSimBlocked skips the
+         * action switch on the client; the moment the session drops, those
+         * ticks resume and ACT_ATTACK with animfloats == NULL is a 0xc0000005
+         * at recoil_end_frame (offset 0x28). Keep STAND (or DEAD); the model
+         * anim sync below still shows the host pose. */
         memset((void *)&c->act_init, 0, (size_t)((u8 *)&c->sumground - (u8 *)&c->act_init));
-        c->actiontype = (ACT_TYPE)act;
+        if (act == ACT_DEAD || act == ACT_DIE)
+            c->actiontype = ACT_DEAD;
+        else if (act == ACT_STAND || act == ACT_NULL || act == ACT_INIT)
+            c->actiontype = (ACT_TYPE)act;
+        else
+            c->actiontype = ACT_STAND;
     }
 
     /* ---- animation ---- */

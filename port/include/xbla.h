@@ -24,6 +24,9 @@ extern "C" {
 
 void xblaInit(void);
 
+/* mods/xbla/textures beside the exe (filled by xblaInit / on first use). */
+const char *xblaTexturesDir(void);
+
 /* HD level + props (Mod.XblaHd). D1126: OFF by default -- both kVideoPresets rows
  * write 0, so the ini key is the way to opt in; the Original N64 preset also writes
  * 0, like every other preset.  (The comment here used to say "default on; Original

@@ -3269,6 +3269,16 @@ void bgBuildRoomVtxBounds(s32 roomID)
     s32 i;
     s32 numvertices;
     Vtx *vtx;
+#ifdef PORT
+    /* D1253: HD room verts are room-local * portXblaRoomVtxScale; draw divides
+     * by vs. Batch AABBs must use the same file-unit space as the ray. */
+    f32 vs = 1.0f;
+    if (portXblaRoomsActive()) {
+        vs = portXblaRoomVtxScale(roomID);
+        if (vs <= 0.0f)
+            vs = 1.0f;
+    }
+#endif
 
     // Check if a cached bounding box is already present for this room
     if (g_BgRoomInfo[roomID].vtx_batch_bounds != NULL)
@@ -3380,6 +3390,40 @@ void bgBuildRoomVtxBounds(s32 roomID)
 
             for (i = 0; i < numvertices; i++)
             {
+#ifdef PORT
+                s32 ox = (vs != 1.0f) ? (s32)((f32)vtx[i].v.ob[0] / vs) : vtx[i].v.ob[0];
+                s32 oy = (vs != 1.0f) ? (s32)((f32)vtx[i].v.ob[1] / vs) : vtx[i].v.ob[1];
+                s32 oz = (vs != 1.0f) ? (s32)((f32)vtx[i].v.ob[2] / vs) : vtx[i].v.ob[2];
+                if (points[numpoints].xmin > ox)
+                {
+                    points[numpoints].xmin = ox;
+                }
+
+                if (points[numpoints].ymin > oy)
+                {
+                    points[numpoints].ymin = oy;
+                }
+
+                if (points[numpoints].zmin > oz)
+                {
+                    points[numpoints].zmin = oz;
+                }
+
+                if (points[numpoints].xmax < ox)
+                {
+                    points[numpoints].xmax = ox;
+                }
+
+                if (points[numpoints].ymax < oy)
+                {
+                    points[numpoints].ymax = oy;
+                }
+
+                if (points[numpoints].zmax < oz)
+                {
+                    points[numpoints].zmax = oz;
+                }
+#else
                 if (points[numpoints].xmin > vtx[i].v.ob[0])
                 {
                     points[numpoints].xmin = vtx[i].v.ob[0];
@@ -3409,6 +3453,7 @@ void bgBuildRoomVtxBounds(s32 roomID)
                 {
                     points[numpoints].zmax = vtx[i].v.ob[2];
                 }
+#endif
             }
 
 
@@ -3604,6 +3649,20 @@ bool bgTestRayIntersectsBbox(coord3d *origin, coord3d *dir, s32 *bbox_min, s32 *
 }
 
 
+#ifdef PORT
+/* D1253: HD room verts are local * vs; collide in file units (divide by vs). */
+static Vertex *bgHitUnscaleVtx(Vertex *scratch, Vertex *src, f32 vs)
+{
+    if (vs == 1.0f)
+        return src;
+    *scratch = *src;
+    scratch->coord.x = (s16)((f32)src->coord.x / vs);
+    scratch->coord.y = (s16)((f32)src->coord.y / vs);
+    scratch->coord.z = (s16)((f32)src->coord.z / vs);
+    return scratch;
+}
+#endif
+
 bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomVtxBatchBounds *point, s32 roomnum, struct HitThing *hitthing)
 {
     Vertex *vtxbase;
@@ -3643,6 +3702,10 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
         s_room_info *roominfo;
         s32 padding[6];
     } local;
+#ifdef PORT
+    Vertex sv0, sv1, sv2;
+    f32 hitVs = 1.0f;
+#endif
 
     gdl = (Gfx *) g_BgRoomInfo[roomnum].ptr_expanded_mapping_info;
     gdl = &gdl[point->gdlindex];
@@ -3657,6 +3720,12 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
      * (never in a room's primary list) never stopped one. 0 off the route. */
     extern int xblaLevelTilePassesShots(unsigned long long w1);
     #define BGPASSES(t) (BGCMD(t) == G_SETTIMG && xblaLevelTilePassesShots((unsigned long long)(t)->words.w1))
+    if (portXblaRoomsActive()) {
+        hitVs = portXblaRoomVtxScale(roomnum);
+        if (hitVs <= 0.0f)
+            hitVs = 1.0f;
+    }
+    #define BGHIT_LOCAL(c) ((hitVs != 1.0f) ? (s32)((f32)(c) / hitVs) : (s32)(c))
 #endif
 #ifdef PORT
     /* D154: this room-geometry ray/hit-test is an unported N64 GBI parser --
@@ -3732,6 +3801,40 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                     v = vtxbase;
                     v += idx[i];
 
+#ifdef PORT
+                    {
+                        s32 lx = BGHIT_LOCAL(v->coord.x);
+                        s32 ly = BGHIT_LOCAL(v->coord.y);
+                        s32 lz = BGHIT_LOCAL(v->coord.z);
+                        if (lx < bboxMin.x)
+                        {
+                            bboxMin.x = lx;
+                        }
+                        if (bboxMax.x < lx)
+                        {
+                            bboxMax.x = lx;
+                        }
+                        if (ly < bboxMin.y)
+                        {
+                            bboxMin.y = ly;
+                        }
+                        if (bboxMax.y < ly)
+                        {
+                            bboxMax.y = ly;
+                        }
+
+                        if (roomnum);
+
+                        if (lz < bboxMin.z)
+                        {
+                            bboxMin.z = lz;
+                        }
+                        if (bboxMax.z < lz)
+                        {
+                            bboxMax.z = lz;
+                        }
+                    }
+#else
                     if (v->coord.x < bboxMin.x)
                     {
                         bboxMin.x = v->coord.x;
@@ -3759,6 +3862,7 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                     {
                         bboxMax.z = v->coord.z;
                     }
+#endif
                     i++;
                 } 
                 while (i < 3);
@@ -3773,7 +3877,11 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                 if (bgTestRayIntersectsBbox(from, dir, (s32 *) (&bboxMin), (s32 *) (&bboxMax)))
                 {
 #ifdef PORT
-                    if (intersectRayTriangle((Vertex *)((uintptr_t)vtxbase - (0 - (idx[0] << 4))), (Vertex *)((uintptr_t)vtxbase - (0 - (idx[1] << 4))), (Vertex *)((uintptr_t)vtxbase - (0 - (idx[2] << 4))), (coord3d *) (((roomnum * 24) + ((uintptr_t) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
+                    if (intersectRayTriangle(
+                            bgHitUnscaleVtx(&sv0, (Vertex *)((uintptr_t)vtxbase - (0 - (idx[0] << 4))), hitVs),
+                            bgHitUnscaleVtx(&sv1, (Vertex *)((uintptr_t)vtxbase - (0 - (idx[1] << 4))), hitVs),
+                            bgHitUnscaleVtx(&sv2, (Vertex *)((uintptr_t)vtxbase - (0 - (idx[2] << 4))), hitVs),
+                            (coord3d *) (((roomnum * 24) + ((uintptr_t) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
 #else
                     if (intersectRayTriangle((Vertex *)((s32)vtxbase - (0 - (idx[0] << 4))), (Vertex *)((s32)vtxbase - (0 - (idx[1] << 4))), (Vertex *)((s32)vtxbase - (0 - (idx[2] << 4))), (coord3d *) (((roomnum * 24) + ((s32) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
 #endif
@@ -3921,6 +4029,37 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                         {
                             v = vtxbase;
                             v += idx2[i];
+#ifdef PORT
+                            {
+                                s32 lx = BGHIT_LOCAL(v->coord.x);
+                                s32 ly = BGHIT_LOCAL(v->coord.y);
+                                s32 lz = BGHIT_LOCAL(v->coord.z);
+                                if (lx < bboxMin2.x)
+                                {
+                                    bboxMin2.x = lx;
+                                }
+                                if (bboxMax2.x < lx)
+                                {
+                                    bboxMax2.x = lx;
+                                }
+                                if (ly < bboxMin2.y)
+                                {
+                                    bboxMin2.y = ly;
+                                }
+                                if (bboxMax2.y < ly)
+                                {
+                                    bboxMax2.y = ly;
+                                }
+                                if (lz < bboxMin2.z)
+                                {
+                                    bboxMin2.z = lz;
+                                }
+                                if (bboxMax2.z < lz)
+                                {
+                                    bboxMax2.z = lz;
+                                }
+                            }
+#else
                             if (v->coord.x < bboxMin2.x)
                             {
                                 bboxMin2.x = v->coord.x;
@@ -3945,6 +4084,7 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                             {
                                 bboxMax2.z = v->coord.z;
                             }
+#endif
                             i++;
                         } 
                         while (i < 3);
@@ -3959,7 +4099,11 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
                         if (bgTestRayIntersectsBbox(from, dir, (s32 *) (&bboxMin2), (s32 *) (&bboxMax2)))
                         {
 #ifdef PORT
-                            if (intersectRayTriangle((Vertex *)((uintptr_t)vtxbase - (0 - (idx2[0] << 4))), (Vertex *)((uintptr_t)vtxbase - (0 - (idx2[1] << 4))), (Vertex *)((uintptr_t)vtxbase - (0 - (idx2[2] << 4))), (coord3d *) (((roomnum * 24) + ((uintptr_t) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
+                            if (intersectRayTriangle(
+                                    bgHitUnscaleVtx(&sv0, (Vertex *)((uintptr_t)vtxbase - (0 - (idx2[0] << 4))), hitVs),
+                                    bgHitUnscaleVtx(&sv1, (Vertex *)((uintptr_t)vtxbase - (0 - (idx2[1] << 4))), hitVs),
+                                    bgHitUnscaleVtx(&sv2, (Vertex *)((uintptr_t)vtxbase - (0 - (idx2[2] << 4))), hitVs),
+                                    (coord3d *) (((roomnum * 24) + ((uintptr_t) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
 #else
                             if (intersectRayTriangle((Vertex *)((s32)vtxbase - (0 - (idx2[0] << 4))), (Vertex *)((s32)vtxbase - (0 - (idx2[1] << 4))), (Vertex *)((s32)vtxbase - (0 - (idx2[2] << 4))), (coord3d *) (((roomnum * 24) + ((s32) ptr_bgdata_room_fileposition_list)) + 12), from, to, dir, &hitbuf))
 #endif
@@ -4047,6 +4191,7 @@ bool bgTestRayIntersectionInRoom(coord3d *from, coord3d *to, coord3d *dir, RoomV
 #ifdef PORT
     #undef BGCMD
     #undef BGPASSES
+    #undef BGHIT_LOCAL
     /* D919: a ray that met only passing tiles hit nothing (hitthing unset) */
     if (found && bestScore == 0x7FFFFFFF && portXblaRoomsActive()) {
         found = 0;

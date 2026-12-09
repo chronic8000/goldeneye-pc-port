@@ -298,17 +298,23 @@ const char *netCoopMemallocString(s32 stageId, int selectedPlayers)
 
 int netCoopSimOwner(void)
 {
+    if (netplayRejoinActive())
+        return 0;
     return netCoopActive() && netplayIsHost() &&
            get_player_position_in_shuffled(get_cur_playernum()) == 0;
 }
 
 int netCoopSimOwnerFrame(void)
 {
+    if (netplayRejoinActive())
+        return 0;
     return netCoopActive() && netplayIsHost();
 }
 
 int netCoopAnimPass(void)
 {
+    if (netplayRejoinActive())
+        return 0;
     return get_player_position_in_shuffled(get_cur_playernum()) == 0;
 }
 

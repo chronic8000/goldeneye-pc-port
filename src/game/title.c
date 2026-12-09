@@ -30,6 +30,8 @@
 #include <stdlib.h>
 #include "envflag.h"
 #include "portaddr.h"
+#include "xblafront.h"
+static int s_xblaIntroBlood;
 #else
 /* N64 build: the port address window is the identity (see port_addr.h). */
 #define PORT_N64PTR(T, x) ((T *)(x))
@@ -155,6 +157,13 @@ Gfx *insert_sight_backdrop_eye_intro(Gfx *gdl)
  */
 Gfx *titleRenderFolderMenuBackground(Gfx *gdl, s32 xOffset, struct FolderSelectColour *topColour, struct FolderSelectColour *bottomColour)
 {
+#ifdef PORT
+    {
+        Gfx *hd = xblaFrontFolderBg(gdl, xOffset, topColour, bottomColour);
+        if (hd)
+            return hd;
+    }
+#endif
     gDPSetRenderMode(gdl++, G_RM_OPA_SURF, G_RM_OPA_SURF2);
     gDPSetCycleType(gdl++, G_CYC_1CYCLE);
     gDPSetTexturePersp(gdl++, G_TP_NONE);
@@ -687,6 +696,10 @@ Gfx *renderGunbarrelEyeIntroSequence (Gfx *gdl) {
         intro_eye_counter--;
         if (intro_eye_counter < 0) {
             gunbarrel_mode++;
+#ifdef PORT
+            s_xblaIntroBlood = xblaFrontBloodStart();
+            if (!s_xblaIntroBlood)
+#endif
             die_blood_image_routine(0);
             intro_state_blood_animation = 0;
             intro_eye_counter = 1;
@@ -696,13 +709,28 @@ Gfx *renderGunbarrelEyeIntroSequence (Gfx *gdl) {
     case 3:
         intro_eye_counter--;
         if (intro_eye_counter == 0) {
+#ifdef PORT
+            if (s_xblaIntroBlood)
+                intro_state_blood_animation = xblaFrontBloodAdvance();
+            else
+#endif
             intro_state_blood_animation = die_blood_image_routine(1);
             intro_eye_counter = 2;
         }
         gdl = insert_sniper_sight_eye_intro(gdl);
         gdl = insert_sight_backdrop_eye_intro(gdl);
         gdl = insert_bond_eye_intro(gdl);
+#ifdef PORT
+        {
+            Gfx *hdBlood = xblaFrontBloodOverlay(gdl);
+            if (hdBlood)
+                gdl = hdBlood;
+            else
+                gdl = gunbarrelBloodOverlayDL(gdl);
+        }
+#else
         gdl = gunbarrelBloodOverlayDL(gdl);
+#endif
         if (intro_state_blood_animation != 0) {
             gunbarrel_mode++;
             word_CODE_bss_80069584 = 0;

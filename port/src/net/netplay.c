@@ -486,6 +486,16 @@ static int   s_stageAnnounced = 0; /* STAGE_START sent for this stage + peer */
 static s32   s_announcedStage = -1;/* the stageId the last announce covered */
 static int   s_matchEndSent = 0;   /* STAGE_END sent for this stage */
 static s32   s_prevGameOver = 0;   /* the host's g_gameOverFlag, last frame */
+/* D1250: soft reconnect. A mid-stage peer drop keeps the session alive for a
+ * bounded window while the client retries and the host keeps listening. */
+static struct netRomIdentity s_rejoinId;
+static int   s_rejoinIdHave = 0;
+static int   s_rejoinWait = 0;
+static u32   s_rejoinUntilMs = 0;
+static u32   s_rejoinRetryAtMs = 0;
+static u32   s_rejoinRetryDelayMs = 0;
+#define NP_REJOIN_WINDOW_MS 60000u
+#define NP_REJOIN_RETRY_MAX_MS 3000u
 
 /* Client-side stage sync. */
 static u64   s_clientSyncId = 0;
@@ -844,6 +854,10 @@ static void npGoLive(int role)
 {
     s_role = role;
     s_active = 1;
+    s_rejoinWait = 0;
+    s_rejoinUntilMs = 0;
+    s_rejoinRetryAtMs = 0;
+    s_rejoinRetryDelayMs = 0;
     s_pend = NP_PEND_NONE;
     inputNetSessionState(1);
 }
@@ -940,6 +954,8 @@ int netplayStartJoin(const char *addr, u16 port, const char *name)
         snprintf(s_statusMsg, sizeof(s_statusMsg), "network init failed");
         return -1;
     }
+    s_rejoinId = id;
+    s_rejoinIdHave = 1;
     if (s_sanNameOn) {
         /* Gate B (F6 class): non-ASCII bytes in the identity string on
          * the wire -- the server's parser must ASCII-clamp them and
@@ -1102,6 +1118,50 @@ int netplayActive(void)
     return s_active;
 }
 
+int netplayRejoinActive(void)
+{
+    return s_active && s_rejoinWait;
+}
+
+int netplayRejoinSecondsLeft(void)
+{
+    u32 now, ms;
+
+    if (!netplayRejoinActive())
+        return 0;
+    now = enet_time_get();
+    if ((s32)(s_rejoinUntilMs - now) <= 0)
+        return 0;
+    ms = s_rejoinUntilMs - now;
+    return (int)((ms + 999u) / 1000u);
+}
+
+void netplayRejoinStatus(char *out, int n)
+{
+    int secs = netplayRejoinSecondsLeft();
+
+    if (!out || n <= 0)
+        return;
+    if (!netplayRejoinActive()) {
+        out[0] = 0;
+        return;
+    }
+    if (s_role == NP_ROLE_HOST) {
+        snprintf(out, (size_t)n, "Waiting for the client to rejoin (%ds)", secs);
+        return;
+    }
+
+    switch (netClientState()) {
+    case NET_CLIENT_CONNECTING:
+    case NET_CLIENT_HANDSHAKING:
+        snprintf(out, (size_t)n, "Reconnecting to %s (%ds)", s_pendAddr, secs);
+        break;
+    default:
+        snprintf(out, (size_t)n, "Retrying %s (%ds)", s_pendAddr, secs);
+        break;
+    }
+}
+
 /* R4 (D1091): the host's current stage announce syncid (MISSION_END carries it). */
 u64 netplayStageSyncId(void)
 {
@@ -1111,6 +1171,103 @@ u64 netplayStageSyncId(void)
 int netplayIsHost(void)
 {
     return s_active && s_role == NP_ROLE_HOST;
+}
+
+static int npCanSoftRejoin(void)
+{
+    return npInStage() && g_StageNum != LEVELID_TITLE && g_gameOverFlag == 0;
+}
+
+static int npSoftRejoinBegin(const char *why)
+{
+    u32 now;
+
+    if (s_rejoinWait)
+        return 1;
+    if (!npCanSoftRejoin())
+        return 0;
+    if (s_role == NP_ROLE_CLIENT && !s_rejoinIdHave)
+        return 0;
+
+    now = enet_time_get();
+    s_rejoinWait = 1;
+    s_rejoinUntilMs = now + NP_REJOIN_WINDOW_MS;
+    s_nameSent = 0;   /* new ENet peer/socket: re-send the display name */
+
+    if (s_role == NP_ROLE_CLIENT) {
+        netClientResetForRetry();
+        s_rejoinRetryAtMs = now;
+        s_rejoinRetryDelayMs = 1000u;
+        sysLogPrintf(LOG_WARNING,
+            "netplay: %s -- reconnecting to %s:%u for up to %u s",
+            why, s_pendAddr, (unsigned)s_pendPort,
+            (unsigned)(NP_REJOIN_WINDOW_MS / 1000u));
+    } else {
+        sysLogPrintf(LOG_WARNING,
+            "netplay: %s -- keeping the stage live and waiting up to %u s for the client to rejoin",
+            why, (unsigned)(NP_REJOIN_WINDOW_MS / 1000u));
+    }
+
+    return 1;
+}
+
+static void npSoftRejoinTick(void)
+{
+    u32 now;
+
+    if (!s_active || !s_rejoinWait)
+        return;
+    if (!npCanSoftRejoin()) {
+        netplayDeactivate("rejoin cancelled (stage left)");
+        return;
+    }
+
+    now = enet_time_get();
+    if ((s32)(now - s_rejoinUntilMs) >= 0) {
+        netplayDeactivate("rejoin timed out");
+        return;
+    }
+
+    if (s_role == NP_ROLE_HOST) {
+        if (netServerPeerConnected()) {
+            s_rejoinWait = 0;
+            s_beaconFrame = 59;
+            sysLogPrintf(LOG_NOTE, "netplay: client rejoined mid-stage");
+        }
+        return;
+    }
+
+    switch (netClientState()) {
+    case NET_CLIENT_CONNECTED:
+        s_rejoinWait = 0;
+        sysLogPrintf(LOG_NOTE, "netplay: rejoined %s:%u mid-stage",
+                     s_pendAddr, (unsigned)s_pendPort);
+        return;
+    case NET_CLIENT_REFUSED:
+        netplayDeactivate("rejoin refused by the host");
+        return;
+    case NET_CLIENT_CONNECTING:
+    case NET_CLIENT_HANDSHAKING:
+        return;
+    default:
+        break;
+    }
+
+    if ((s32)(now - s_rejoinRetryAtMs) < 0)
+        return;
+    if (netClientConnect(s_pendAddr, s_pendPort, &s_rejoinId) == 0) {
+        sysLogPrintf(LOG_NOTE, "netplay: reconnect attempt to %s:%u queued",
+                     s_pendAddr, (unsigned)s_pendPort);
+    } else {
+        sysLogPrintf(LOG_WARNING,
+            "netplay: reconnect attempt to %s:%u failed immediately; will retry",
+            s_pendAddr, (unsigned)s_pendPort);
+    }
+    s_rejoinRetryAtMs = now + s_rejoinRetryDelayMs;
+    if (s_rejoinRetryDelayMs < NP_REJOIN_RETRY_MAX_MS)
+        s_rejoinRetryDelayMs += 1000u;
+    if (s_rejoinRetryDelayMs > NP_REJOIN_RETRY_MAX_MS)
+        s_rejoinRetryDelayMs = NP_REJOIN_RETRY_MAX_MS;
 }
 
 void netplayDeactivate(const char *why)
@@ -1142,6 +1299,11 @@ void netplayDeactivate(const char *why)
     s_hostSeedPending = 0;
     s_hostLoads = s_hostLoadsAnnounced = 0;
     s_cliSeed = 0;
+    s_rejoinWait = 0;
+    s_rejoinUntilMs = 0;
+    s_rejoinRetryAtMs = 0;
+    s_rejoinRetryDelayMs = 0;
+    s_rejoinIdHave = 0;
     /* D1169: a new session starts with no launch in flight on this side. */
     s_launchGatePendingStage = -1;
     s_launchGatePendingMs = 0;
@@ -1153,6 +1315,12 @@ void netplayDeactivate(const char *why)
      * latch did the opposite -- it refused the host -- and that is what left an
      * orphaned host running the retail music switch with co-op state in it
      * (## D1116): the host is the machine that owns the simulation. */
+    /* D1249: the client has been running guards as puppets (action union
+     * never built; coopChrSimBlocked skipped the tick). Releasing co-op
+     * gates without sanitising those acts is a null animfloats crash in
+     * chrlvTickAttack the next frame. Host orphan path keeps owning sim. */
+    if (!wasHost)
+        netChrClientSanitiseActions();
     if (!netCoopOrphanBegin(wasHost))
         netCoopReset();
     inputNetSessionState(0);
@@ -3021,34 +3189,59 @@ static void npRelocate(struct player *p, const coord3d *to, int snap, StandTile 
         bondviewUpdatePlayerRoom(p);
 }
 
-/* D1074: the campaign respawn pad (co-op stages only; the host decides).
- * The pad is chosen from the stage's FULL pad list -- the NULL-terminated
- * g_CurrentSetup.pads array (the game's own walk, prop.c's setup rebase:
- * entries until plink == NULL; the terminator entry keeps a NULL plink
- * after the rebase, which only touches in-list entries) -- not the
- * startpad table. The pick: the pad nearest the LIVING teammate that is
- * >= 100 units (XZ) away and has a non-NULL stan; ties break by pad
- * index (strict < keeps the lower index). With no living teammate (or
+/* D1074 / D1251: the campaign respawn pad (co-op stages only; the host decides).
+ * Prefer the intro startpad table (g_Startpad / startpadcount) -- those are the
+ * player spawn pads. Walking the FULL pad list also admitted AI/camera/prop
+ * pads that share a stan, which could drop a seat on an unwalkable prop
+ * (e.g. on top of a generator, both players frozen -- D1058 class). Among
+ * candidates: nearest living teammate that is >= 100 units (XZ) away and has
+ * a non-NULL stan; ties break by pad index (strict <). If no startpad
+ * qualifies, fall back to the full pad list. With no living teammate (or
  * outside a co-op stage, or no pad list) the faithful respawn pad stands
  * (NP_RESPAWN_PAD_NONE). */
-static u16 npCoopPickRespawnPad(s32 respawnedSeat)
+static u16 npCoopPickRespawnPadFromList(PadRecord *pads, f32 mx, f32 mz,
+                                       int startpadsOnly)
 {
-    PadRecord *pads = g_CurrentSetup.pads;
-    s32 teammate;
-    struct player *m;
-    f32 mx, mz, bestD;
+    f32 bestD = 1.0e30f;
     u16 best = NP_RESPAWN_PAD_NONE;
     s32 i;
 
-    if (!netCoopActive() || pads == NULL)
-        return NP_RESPAWN_PAD_NONE;
-    teammate = respawnedSeat ^ 1;
-    m = g_playerPointers[teammate];
-    if (m == NULL || m->prop == NULL || m->bonddead != 0)
-        return NP_RESPAWN_PAD_NONE;   /* no living teammate: faithful pad */
-    mx = m->field_488.collision_position.f[0];
-    mz = m->field_488.collision_position.f[2];
-    bestD = 1.0e30f;
+    if (startpadsOnly) {
+        s32 j;
+        for (j = 0; j < startpadcount; j++) {
+            PadRecord *cand = g_Startpad[j];
+            f32 dx, dz, d;
+            u16 idx = NP_RESPAWN_PAD_NONE;
+            s32 k;
+
+            if (cand == NULL || cand->stan == NULL)
+                continue;
+            /* Resolve to a wireable index in g_CurrentSetup.pads. Do NOT use
+             * pointer subtraction: coopSpawnEnsureDistinctPads may install the
+             * module-static s_coopSynthPad as g_Startpad[1], which is outside
+             * the setup array -- (cand - pads) truncated to u16 was 42548 on
+             * Cradle (host + client both logged COOP-RESPAWN pad 42548). */
+            for (k = 0; pads[k].plink != NULL; k++) {
+                if (&pads[k] == cand) {
+                    idx = (u16)k;
+                    break;
+                }
+            }
+            if (idx == NP_RESPAWN_PAD_NONE)
+                continue;
+            dx = cand->pos.x - mx;
+            dz = cand->pos.z - mz;
+            d = sqrtf(dx * dx + dz * dz);
+            if (d < 100.0f)
+                continue;
+            if (d < bestD) {
+                bestD = d;
+                best = idx;
+            }
+        }
+        return best;
+    }
+
     for (i = 0; pads[i].plink != NULL; i++) {
         f32 dx = pads[i].pos.x - mx;
         f32 dz = pads[i].pos.z - mz;
@@ -3062,6 +3255,29 @@ static u16 npCoopPickRespawnPad(s32 respawnedSeat)
         }
     }
     return best;
+}
+
+static u16 npCoopPickRespawnPad(s32 respawnedSeat)
+{
+    PadRecord *pads = g_CurrentSetup.pads;
+    s32 teammate;
+    struct player *m;
+    f32 mx, mz;
+    u16 best;
+
+    if (!netCoopActive() || pads == NULL)
+        return NP_RESPAWN_PAD_NONE;
+    teammate = respawnedSeat ^ 1;
+    m = g_playerPointers[teammate];
+    if (m == NULL || m->prop == NULL || m->bonddead != 0)
+        return NP_RESPAWN_PAD_NONE;   /* no living teammate: faithful pad */
+    mx = m->field_488.collision_position.f[0];
+    mz = m->field_488.collision_position.f[2];
+
+    best = npCoopPickRespawnPadFromList(pads, mx, mz, 1);
+    if (best != NP_RESPAWN_PAD_NONE)
+        return best;
+    return npCoopPickRespawnPadFromList(pads, mx, mz, 0);
 }
 
 /* Snap the respawned seat onto the chosen pad (the pad's stan as the
@@ -3627,6 +3843,8 @@ static void npClientSendMove(void)
     struct netplaySample cap;
 
     if (s_role != NP_ROLE_CLIENT)
+        return;
+    if (s_rejoinWait || netClientState() != NET_CLIENT_CONNECTED)
         return;
     if (!npInStage()) {
         s_ownSnap = 1;   /* D1069: the next stage start takes the host's spawn first */
@@ -4608,15 +4826,22 @@ void netplayFrameHook(void)
     netPoll();
     npPendPump();   /* D1067: finish a UI-started host/join */
     netmenuHarnessTick();   /* D1067: GE_NETUI_* (inert unless set) */
+    npSoftRejoinTick();
 
     if (s_active)
         npPinBondChars();
 
     if (s_active) {
         if (s_role == NP_ROLE_CLIENT && netClientState() == NET_CLIENT_DISCONNECTED)
-            netplayDeactivate("the server closed the connection");
+        {
+            if (!npSoftRejoinBegin("the server closed the connection"))
+                netplayDeactivate("the server closed the connection");
+        }
         else if (s_role == NP_ROLE_HOST && !netServerPeerConnected())
-            netplayDeactivate("the client left");
+        {
+            if (!npSoftRejoinBegin("the client left"))
+                netplayDeactivate("the client left");
+        }
     }
 
     /* D1065: the one-shot display-name exchange (retried until the

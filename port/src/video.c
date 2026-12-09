@@ -72,7 +72,7 @@ static char cfgTexPack[64]      = {0}; /* D615: mod name, mods/<name>/textures/ 
 static int cfgFixMipTex     = 1;   /* RC2: clip mip-contaminated texture uploads to base height */
 static int cfgDetailBaseTile = 1;  /* D236: TEXTURETYPE_DETAIL -> sample the base image, not the detail tile */
 static int cfgN64Lod = 0;           /* RDP-LOD-PLAN Part A: upload GE's authored mip chains instead of generated mips */
-static int cfgWrapFix       = 0;   /* D74 sub-tile UV pre-wrap + RC3/D167 non-PoT mask-period wrap (opt-in; GE_WRAPFIX env overrides) */
+static int cfgWrapFix       = 1;   /* D74/D167: N64 mask-period wrap for non-PoT tiles (Archives/Library/Depot ceilings). Default ON — GL_REPEAT at image size stretches those surfaces. GE_WRAPFIX env overrides. Original N64 preset also forces 1. */
 static float cfgFovScale    = 100.0f; /* D211: percent of the original vertical FOV; 100 = unchanged (byte-identical). D546: float so the 5-degree UI steps are exact */
 static int cfgWidescreenAuto = 1;  /* WIDESCREEN-FOV-PLAN Phase 4: auto-scale vertical FOV by window aspect ratio; on by default, no-op at 4:3 */
 static int cfgNativeWidescreen = 1; /* D334 (WIDESCREEN-FOV-PLAN Phase 2): project the world at the real window aspect (Hor+); no-op at 4:3 */
@@ -87,6 +87,7 @@ static int cfgSafeAreaCrop  = 1;   /* crop the N64 TV-overscan safe-area margin 
 static int cfgAspectMode    = 0;   /* D447: 0 = Window (fill the window), 1 = Original (pillar/letterbox to the console aspect: 4:3, or 16:9 while the game's Ratio option is 16:9). D508: 2 = 16:9, 3 = 21:9 (forced) */
 static int cfgFullscreen    = 0;   /* 0 = windowed, 1 = borderless fullscreen   */
 static int cfgFullscreenMode = 0;  /* D511: fullscreen flavour, 0 = borderless desktop, 1 = exclusive */
+static int cfgDisplay       = 0;   /* 0 = Auto/primary, 1..N = monitor index + 1 */
 static int cfgDeckPresetApplied = 0; /* D283: 1 once the Steam Deck preset has been considered */
 static int cfgLowEndConsidered = 0;  /* D482: 1 once the low-end GPU defaults have been considered */
 static int cfgDefaultsRev = 0;       /* D546: 1 once the 2.5x -> 2.0x draw/LOD default migration ran */
@@ -705,6 +706,7 @@ PD_CONSTRUCTOR static void videoConfigInit(void)
     configRegisterInt("Video.AspectMode", &cfgAspectMode, 0, 3);   /* D447; D508 forced ratios 2..3 */
     configRegisterInt("Video.Fullscreen",    &cfgFullscreen, 0, 1);
     configRegisterInt("Video.FullscreenMode", &cfgFullscreenMode, 0, 1);   /* D511: 0 borderless, 1 exclusive */
+    configRegisterInt("Video.Display",       &cfgDisplay, 0, 16);
     configRegisterInt("Window.Width",        &cfgWinW,       0, 16384);
     configRegisterInt("Window.Height",       &cfgWinH,       0, 16384);
     configRegisterInt("Window.X",            &cfgWinX,      -1, 16384);
@@ -834,6 +836,9 @@ static int videoIsLowEndRenderer(const char *r, const char **why)
         "(BYT)", "(BSW)", "(CHV)", "(APL)", "(GLK)",
         "Bay Trail", "Braswell", "Cherryview", "Apollo Lake", "Gemini Lake",
         "llvmpipe", "softpipe", "SVGA3D", "Microsoft Basic Render", "GDI Generic",
+        /* D1254: Snapdragon / Adreno GL under exclusive fullscreen has hung
+         * mid-frame (Bunker HD load → kernel heartbeat, render STILL IN FRAME). */
+        "Adreno", "Qualcomm",
     };
     static const int kModels[] = { 400, 405, 500, 505, 600, 605 };
     const char *p;
@@ -870,12 +875,33 @@ static void videoMigrateDefaults(void)
     configSave();
 }
 
+/* D1254: Adreno exclusive-fullscreen has hard-hung the render worker mid-frame
+ * after an HD level load (Bunker: heartbeat, STILL IN FRAME). Borderless is safe. */
+static void videoAdrenoRefuseExclusive(void)
+{
+    const char *r = gfx_opengl_renderer_string();
+    const char *why = "";
+    if (!r || !r[0] || !videoIsLowEndRenderer(r, &why))
+        return;
+    if (strstr(why, "Adreno") == NULL && strstr(r, "Adreno") == NULL && strstr(r, "Qualcomm") == NULL)
+        return;
+    if (cfgFullscreenMode != 1)
+        return;
+    cfgFullscreenMode = 0;
+    sysLogPrintf(LOG_WARNING, "video: D1254: exclusive fullscreen disabled on \"%s\" (use borderless); was hanging mid-frame on HD levels", r);
+    if (cfgFullscreen && wmAPI && wmAPI->set_fullscreen_exclusive)
+        wmAPI->set_fullscreen_exclusive(false);
+    configSave();
+}
+
 static void videoApplyLowEndDefaults(void)
 {
     const char *r = gfx_opengl_renderer_string();
     const char *why = "";
     const char *fake = getenv("GE_FAKE_LOWEND");
     int low;
+
+    videoAdrenoRefuseExclusive();   /* D1254: every boot, not once */
 
     if (cfgLowEndConsidered) return;
     if (fake && *fake) {
@@ -915,6 +941,7 @@ static void videoApplyLowEndDefaults(void)
  * are at the N64 values below. */
 static const struct { const char *key; double n64, port; } kVideoPresets[] = {
     { "Video.TextureFilter",         2,   1 },   /* N64 3-point vs bilinear */
+    { "Video.WrapFix",               1,   1 },   /* D167: N64 wrap period on non-PoT room textures (both presets) */
     { "Video.Anisotropy",            1,   4 },   /* the RDP has no anisotropic filtering */
     { "Video.NativeWidescreen",      0,   1 },   /* 4:3 projection (D334) */
     { "Video.WidescreenAuto",        0,   1 },   /* stock vertical FOV at any window aspect */
@@ -1174,6 +1201,11 @@ void videoRequestFullscreen(int on)
     winReqPost(2, on ? 1 : 0, 0);
 }
 
+void videoRequestFullscreenToggle(void)
+{
+    winReqPost(2, -1, 0);
+}
+
 void videoRequestFullscreenMode(int exclusive)
 {
     winReqPost(4, exclusive ? 1 : 0, 0);
@@ -1182,6 +1214,49 @@ void videoRequestFullscreenMode(int exclusive)
 void videoRequestCenterWindow(void)
 {
     winReqPost(3, 0, 0);
+}
+
+int videoGetDisplayCount(void)
+{
+    int n = SDL_GetNumVideoDisplays();
+    return n > 0 ? n : 1;
+}
+
+const char *videoGetDisplayName(int idx)
+{
+    const char *name = SDL_GetDisplayName(idx);
+    return (name && name[0]) ? name : "Monitor";
+}
+
+int videoGetDisplayActual(void)
+{
+    if (!initDone || !wmAPI || !wmAPI->get_window_handle) return 0;
+    SDL_Window *w = (SDL_Window *)wmAPI->get_window_handle();
+    if (!w) return 0;
+    int idx = SDL_GetWindowDisplayIndex(w);
+    if (idx < 0) return 0;
+    return idx + 1;   /* 1-based, same convention as cfgDisplay */
+}
+
+int videoGetDisplay(void)
+{
+    /* D1246: when pinned, the Monitor row / dropdown must follow the window
+     * the user is looking at. Dragging, a failed move, or OS renumbering can
+     * leave cfgDisplay pointing at a different monitor than SDL reports. */
+    if (cfgDisplay > 0) {
+        int actual = videoGetDisplayActual();
+        if (actual > 0) {
+            if (actual != cfgDisplay) cfgDisplay = actual;
+            return actual;
+        }
+    }
+    return cfgDisplay;
+}
+
+void videoRequestDisplay(int disp)
+{
+    if (disp < 0) disp = 0;
+    winReqPost(5, disp, 0);
 }
 
 void videoGetOutputRectFrac(double *x0, double *y0, double *x1, double *y1)
@@ -1225,6 +1300,9 @@ int videoIsFullscreen(void)
          ? (wmAPI->get_fullscreen_state() ? 1 : 0) : 0;
 }
 
+static void videoRenderPauseBegin(void);
+static void videoRenderPauseEnd(void);
+
 static void videoDrainOneWindowRequest(int kind, int reqA, int reqB);
 
 static void videoDrainWindowRequests(void)
@@ -1235,6 +1313,9 @@ static void videoDrainWindowRequests(void)
             videoDrainOneWindowRequest(kind, a, b);
     }
 }
+
+static void videoRenderPauseBegin(void);
+static void videoRenderPauseEnd(void);
 
 static void videoDrainOneWindowRequest(int kind, int reqA, int reqB)
 {
@@ -1249,14 +1330,23 @@ static void videoDrainOneWindowRequest(int kind, int reqA, int reqB)
             wmAPI->get_centered_positions(w, h, &px, &py);
         }
         if (wmAPI->set_dimensions) {
+            videoRenderPauseBegin();
             wmAPI->set_dimensions((uint32_t)w, (uint32_t)h, px, py);
+            videoRenderPauseEnd();
         }
         gfx_sdl_update_cached_size();
         cfgWinW = w; cfgWinH = h;
         sysLogPrintf(LOG_INFO, "video: window -> %dx%d", w, h);
     } else if (kind == 2) {
         int on = reqA;
-        if (wmAPI->set_fullscreen) wmAPI->set_fullscreen(on != 0);
+        if (on < 0) {
+            on = !(wmAPI->get_fullscreen_state && wmAPI->get_fullscreen_state());
+        }
+        if (wmAPI->set_fullscreen) {
+            videoRenderPauseBegin();
+            wmAPI->set_fullscreen(on != 0);
+            videoRenderPauseEnd();
+        }
         gfx_sdl_update_cached_size();
         cfgFullscreen = on ? 1 : 0;
         sysLogPrintf(LOG_INFO, "video: fullscreen %s", on ? "on" : "off");
@@ -1275,11 +1365,54 @@ static void videoDrainOneWindowRequest(int kind, int reqA, int reqB)
         sysLogPrintf(LOG_INFO, "video: center window %ux%u: (%d,%d) -> (%d,%d)", ww, hh, cx, cy, px, py);
     } else if (kind == 4) {   /* D511: borderless vs exclusive; re-enters fullscreen when already on */
         int ex = reqA;
-        if (wmAPI->set_fullscreen_exclusive) wmAPI->set_fullscreen_exclusive(ex != 0);
+        if (wmAPI->set_fullscreen_exclusive) {
+            videoRenderPauseBegin();
+            wmAPI->set_fullscreen_exclusive(ex != 0);
+            videoRenderPauseEnd();
+        }
         gfx_sdl_update_cached_size();
         cfgFullscreenMode = ex ? 1 : 0;
         sysLogPrintf(LOG_INFO, "video: fullscreen mode %s (fullscreen now %d)", ex ? "exclusive" : "borderless",
                      wmAPI->get_fullscreen_state ? (int)wmAPI->get_fullscreen_state() : -1);
+    } else if (kind == 5) {
+        int disp = reqA;
+        int nDisp = SDL_GetNumVideoDisplays();
+        cfgDisplay = (disp > 0 && disp <= nDisp) ? disp : 0;
+        if (cfgDisplay > 0) {
+            SDL_Rect b = { 0, 0, 0, 0 };
+            if (SDL_GetDisplayBounds(cfgDisplay - 1, &b) == 0 && b.w > 0 && b.h > 0) {
+                int wasFs = (wmAPI->get_fullscreen_state && wmAPI->get_fullscreen_state());
+                uint32_t ww = 0, hh = 0; int32_t cx = 0, cy = 0;
+                videoRenderPauseBegin();
+                if (wasFs && wmAPI->set_fullscreen) wmAPI->set_fullscreen(false);
+                if (wmAPI->get_dimensions) wmAPI->get_dimensions(&ww, &hh, &cx, &cy);
+                if (ww == 0 || hh == 0) { ww = (uint32_t)cfgWinW; hh = (uint32_t)cfgWinH; }
+                int32_t px = b.x + (b.w - (int32_t)ww) / 2;
+                int32_t py = b.y + (b.h - (int32_t)hh) / 2;
+                if (wmAPI->set_dimensions) wmAPI->set_dimensions(ww, hh, px, py);
+                if (wasFs && wmAPI->set_fullscreen) wmAPI->set_fullscreen(true);
+                videoRenderPauseEnd();
+                gfx_sdl_update_cached_size();
+                cfgWinX = px; cfgWinY = py;
+                /* Prefer the display SDL actually placed the window on — the
+                 * bounds-centre move can land on a neighbour when the window
+                 * is larger than the target, and that is what the UI must show. */
+                if (wmAPI->get_window_handle) {
+                    SDL_Window *w = (SDL_Window *)wmAPI->get_window_handle();
+                    int landed = (w) ? SDL_GetWindowDisplayIndex(w) : -1;
+                    if (landed >= 0 && landed + 1 != cfgDisplay) {
+                        sysLogPrintf(LOG_INFO,
+                                     "video: monitor request %d landed on %d; syncing selection",
+                                     cfgDisplay, landed + 1);
+                        cfgDisplay = landed + 1;
+                    }
+                }
+                sysLogPrintf(LOG_INFO, "video: monitor -> %d (%s) at (%d,%d)",
+                             cfgDisplay, videoGetDisplayName(cfgDisplay - 1), px, py);
+            }
+        } else {
+            sysLogPrintf(LOG_INFO, "video: monitor -> Auto");
+        }
     }
 }
 
@@ -1495,6 +1628,17 @@ int videoInit(void)
         }
     }
     int havePos = (winX >= 0 && winY >= 0);
+    if (!s_winRectEnv && cfgDisplay > 0) {
+        int nDisp = SDL_GetNumVideoDisplays();
+        if (cfgDisplay <= nDisp) {
+            SDL_Rect b = { 0, 0, 0, 0 };
+            if (SDL_GetDisplayBounds(cfgDisplay - 1, &b) == 0 && b.w > 0 && b.h > 0) {
+                winX = b.x + (b.w - winW) / 2;
+                winY = b.y + (b.h - winH) / 2;
+                havePos = 1;
+            }
+        }
+    }
 
     struct GfxInitSettings set = {
         .wapi = wmAPI,
@@ -1579,7 +1723,30 @@ int videoInit(void)
 static SDL_atomic_t s_quitReq;
 static SDL_atomic_t s_inFrame;
 static SDL_atomic_t s_parked;
+static SDL_atomic_t s_pauseRender;
 static int s_quitFrame = -1;   /* GE_QUITFRAME: harness self-quit, -1 = unread */
+
+static void videoRenderPauseWait(void)
+{
+    while (SDL_AtomicGet(&s_pauseRender) && !SDL_AtomicGet(&s_quitReq)) {
+        SDL_Delay(1);
+    }
+}
+
+static void videoRenderPauseBegin(void)
+{
+    SDL_AtomicSet(&s_pauseRender, 1);
+    const Uint32 t0 = SDL_GetTicks();
+    while (SDL_AtomicGet(&s_inFrame) && !SDL_AtomicGet(&s_parked) &&
+           (SDL_GetTicks() - t0) < 500u) {
+        SDL_Delay(1);
+    }
+}
+
+static void videoRenderPauseEnd(void)
+{
+    SDL_AtomicSet(&s_pauseRender, 0);
+}
 
 void videoRequestQuit(const char *why)
 {
@@ -1701,7 +1868,12 @@ static float videoOutputAspect(void)
  * as a frame for the D344 quit protocol (a quit parks here, never mid-swap). */
 void videoInterpPresent(int slot)
 {
-    SDL_AtomicSet(&s_inFrame, 1);
+    for (;;) {
+        SDL_AtomicSet(&s_inFrame, 1);
+        if (!SDL_AtomicGet(&s_pauseRender)) break;
+        SDL_AtomicSet(&s_inFrame, 0);
+        videoRenderPauseWait();
+    }
     if (SDL_AtomicGet(&s_quitReq)) {
         videoRenderPark();
     }
@@ -1719,8 +1891,13 @@ void videoStartFrame(void)
     if (!initDone) {
         return;
     }
-    /* D344: enter the frame first, then check for a quit (see above). */
-    SDL_AtomicSet(&s_inFrame, 1);
+    /* D344: enter the frame first, then check for a quit/pause (see above). */
+    for (;;) {
+        SDL_AtomicSet(&s_inFrame, 1);
+        if (!SDL_AtomicGet(&s_pauseRender)) break;
+        SDL_AtomicSet(&s_inFrame, 0);
+        videoRenderPauseWait();
+    }
     /* D464: GE_MEMPREDZONE periodic stage-bank red-zone check (cached env). */
     if (frames % 60 == 59) {
         extern void mempRedzoneCheck(const char *why);
@@ -1830,6 +2007,9 @@ void videoPumpEvents(void)
              * Alt+F4 only. */
             if ((ev.key.keysym.sym == SDLK_F4) && (ev.key.keysym.mod & KMOD_ALT)) {
                 videoRequestQuit("Alt+F4");
+            } else if ((ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER) &&
+                       (ev.key.keysym.mod & KMOD_ALT) && !ev.key.repeat) {
+                videoRequestFullscreenToggle();
             } else if (ev.key.keysym.sym == SDLK_F12 && !ev.key.repeat) {
                 screenshotReq = 1;
             } else if (ev.key.keysym.sym == SDLK_F11 && !ev.key.repeat && getenv("GE_BURSTCAPTURE")) {
@@ -2117,6 +2297,11 @@ void videoSaveWindowState(void)
             cfgWinX = x < 0 ? 0 : x;
             cfgWinY = y < 0 ? 0 : y;
         }
+    }
+    /* D1246: persist the live monitor when the preference is pinned. */
+    if (cfgDisplay > 0) {
+        int actual = videoGetDisplayActual();
+        if (actual > 0) cfgDisplay = actual;
     }
 }
 

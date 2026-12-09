@@ -62,6 +62,22 @@ The project requires real GNU GCC for the decomp's Plan 9 struct extensions.
 Apple's `/usr/bin/gcc` is Clang and is not compatible. CMake automatically
 selects Homebrew's versioned `gcc-N`/`g++-N` executables.
 
+On **Windows ARM64** (MSYS2 `CLANGARM64` shell), install the Clang ARM64
+packages instead:
+
+```sh
+pacman -S mingw-w64-clang-aarch64-toolchain mingw-w64-clang-aarch64-cmake \
+          mingw-w64-clang-aarch64-SDL2 mingw-w64-clang-aarch64-zlib \
+          mingw-w64-clang-aarch64-python
+```
+
+Then run `./build-pc.sh ntsc-final` as usual (CMake passes `-fms-extensions`
+for Clang, strips ELF-only `#pragma weak` directives into COFF weak aliases,
+and leaves mandatory Windows ARM64 ASLR enabled while keeping absolute N64
+symbols un-relocated). Cross-compiling from Linux/macOS with `llvm-mingw`
+(`aarch64-w64-mingw32-clang`) is also supported via a CMake toolchain file
+pointing `CMAKE_PREFIX_PATH` at `clangarm64` SDL2 and zlib packages.
+
 ### Asset extraction (decompilation toolchain)
 
 The extraction scripts need `binutils-mips-linux-gnu` (or an equivalent MIPS

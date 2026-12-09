@@ -1149,7 +1149,17 @@ covers D24–D69; the log continues in §H (D32 procedure, D70–D121).
 | D1239 | Deck judder: a log file write blocked the render thread for up to ~35 ms in ext4's journal (`perf` context-switch trace: voluntary blocks, 0 preemptions); the log path now queues to one writer thread (`LOG_ERROR`/`sysFatalError` drain then write synchronously, `GE_LOGSYNC=1` restores), Deck A/B 22→20 slow / 27→24 dropped / 45→39 gaps 12-20 ms over 4 runs per arm, **no Windows win** (3 runs per arm, medians 14 vs 23 slow); `GE_SPINUS` 2000→500 µs cuts pacing clock reads 34%→15% of CPU samples (unloaded judder unchanged, big win under load 32/14/10/21→3/6/2/8); `GE_TEXPBO` PBO uploads 13/16/11/17→10/12/7/16 at n=2; **refuted:** VSync off, `GE_NOLATTICE`, `GE_THREADPRIO`; residual Deck gaps are on-CPU, not off-CPU | FIXED 2026-11-27 (port only: `port/src/system.c`, `port/src/libultra.c`, `port/fast3d/gfx_opengl.cpp`, `port/src/threadprio.c`); follow-ups as ROADMAP P19-P21 |
 | D1240 | Three gate-harness defects found while gating `fix/deck-pacing-spin`: `bundle-win.sh` could ship region siblings stamped from a *different* build (a `dab5605e` pal/jpn pair inside an `a47ce708`-named bundle — only the identity tier caught it); `artifact_gates.sh` resolved an absolute `--build-dir` against `$ROOT`, so the leak tier's ninja layer reported `skipped` forever on a box that had the log; `levelbench.sh` ran its body as a function, so the caller's `ENV=VAL` tail was dropped and an 8-run async-vs-sync A/B measured the same config twice | FIXED 2026-11-27 (tooling: `tools_pc/bundle-win.sh`, `tools_pc/artifact_gates.sh`, `tools_pc/levelbench.sh`; no `src/`/`port/` change) |
 | D1241 | Nine `docs/ROADMAP.md` delimiter rows were written with an empty last cell: GFM needs hyphens in every delimiter cell, so goldmark (Forgejo) and cmark-gfm (GitHub) refused those nine tables and rendered them as literal pipes for 34 days - including the player-facing Known-issues table that the README, the landing page, the release notes and every shipped bundle README link to. Measured on the live page (4 `<table>` elements in a 13-table document), fixed, and guarded by a new `tools_pc/check_md_tables.py` wired into CI - FIXED 2026-11-28 (docs + tooling only, no `src/`/`port/` change) |Phase 2 replaced the Phase-1 demo loop with the real `mainproc()` on real OS
-| D1242 | Guide/front-page media pass: four GIFs were displayed above their native pixel size (520->560, 448->560, 416->560, 560->640) and the README hero at 64 % of the page (~1.5x upscale), the site CSS stretched the same 416 px clip to 608 px, and modding.md had carried 21 MB of GIF footage of which two clips repeated what the hero already shows; rebuilt from the source frames at a uniform 560 px guide column and 480 px hero, 13.4 MB of duplicated showcase GIFs removed, 12 MB/page animated-media budget added with `tools_pc/check_docs_media.py` - FIXED 2026-11-28 (docs + media + tooling only, no `src/`/`port/` change) |threads, compiled GE's real `src/sched.c`, and brought in PD's fast3d software
+| D1242 | Guide/front-page media pass: four GIFs were displayed above their native pixel size (520->560, 448->560, 416->560, 560->640) and the README hero at 64 % of the page (~1.5x upscale), the site CSS stretched the same 416 px clip to 608 px, and modding.md had carried 21 MB of GIF footage of which two clips repeated what the hero already shows; rebuilt from the source frames at a uniform 560 px guide column and 480 px hero, 13.4 MB of duplicated showcase GIFs removed, 12 MB/page animated-media budget added with `tools_pc/check_docs_media.py` - FIXED 2026-11-28 (docs + media + tooling only, no `src/`/`port/` change) | FIXED 2026-11-28 (docs + media + tooling) |
+| D1243 | XBLA attract/barrel chroma green drawn opaque on intro/SELECT FILE | FIXED 2026-12-08 (port only: `xblafront.c` keyAttractChroma) |
+| D1244 | Title attract demo: mouse look pitched gun into floor then cancelled playback | FIXED 2026-12-08 (port only: `input.c` + ramromreplay log) |
+| D1245 | SELECT FILE HD barrel solid black after chroma key (N64 uses grey gradient under I8) | FIXED 2026-12-08 (port only: `xblafront.c` gradient+XLU) |
+| D1246 | Monitor option sometimes showed the wrong display as selected (cfg vs live SDL display) | FIXED 2026-12-08 (port only: `video.c` + `optionsoverlay.c`) |
+| D1247 | MP character select: cannot go back after both lock in; KBM+one-pad seat shift missing on setup screens | FIXED 2026-12-08 (port: `front.c` `#ifdef PORT`, `input.c`) |
+| D1248 | XBLA HD: explosions / scorches / impacts / glass float in the sky near the prop (room-matrix vtx scale vs N64-unit verts) | FIXED in code 2026-12-08 (`#ifdef PORT`; by-eye owed): `applyRoomMatrixToDisplayListN64Verts` |
+| D1253 | XBLA HD on: invisible walls / floating bullet holes (bg hit used HD verts without `/vs`) | FIXED in code 2026-12-08 (`#ifdef PORT`; by-eye owed): `bgBuildRoomVtxBounds` + `bgTestRayIntersectionInRoom` |
+| D1254 | Bunker HD load → hard freeze (~1.8 s in): kernel heartbeat, render STILL IN FRAME | FIXED in code 2026-12-09 (`#ifdef PORT`; by-eye owed): D917 gfx-half guard + runaway DL abort + Adreno refuses exclusive FS |
+| D1249 | Co-op client: session drop mid-stage → FATAL 0xc0000005 in `chrlvTickAttack` (null `act_attack.animfloats`); host sees broken split bottom | FIXED in code 2026-12-08 (`GE_ONLINE` / `netchr.c` + `netplay.c`); by-eye owed |
+| D1250 | Co-op mid-stage soft reconnect: host keeps listening, client retries for 60 s, then both fall back to the old disconnect path | FIXED in code 2026-12-08 (`GE_ONLINE` / `net.c` + `netplay.c`); by-eye owed |
 RSP (`port/fast3d/`). The boot path now runs: ROM map → DRAM reserve → video
 init → mainThread (real pthread) → bossEntry → bossInitMainthreadData through
 mempool init, VI init, rspInit, joyInit + controller-init timers, stanInit,
@@ -25997,19 +26007,14 @@ as present-but-branch-authored; a `git log` search on `main` will not find them.
      and the object is now a husk whose model slot is free -> null `ModelFileHeader` -> crash.
 - **Why the existing guard misses it:** `netObjClientApply()` guards `if (o->model != NULL)`
   only. The released-model case has a non-NULL `Model` with a NULL `obj`.
-- **Fix options (none landed -- the maintainer asked to document and regroup first):**
-  (1) harden the guard to `o->model && o->model->obj` before calling `objDeform`, and log the
-  suppressed transition; (2) refuse the **revive** direction for an object whose model slot is
-  already free (it can never be drawn or deformed again), which also stops the oscillation from
-  re-entering the destroyed state; (3) the root cause -- two sims destroying the same scripted
-  objective objects -- is the same architecture gap as D1111 and gap (a): decide which sim
-  destroys scripted objective objects and replicate the result instead of racing two copies.
-  Recommend (1)+(2) as the crash stopper and (3) as the design item, since (1)+(2) leave two
-  independent explosions per press in the world model.
-- **Verify path once patched:** same scenario (`sh scratch/byeye-instr.sh 34 0`, blow the
-  Facility tanks) -- expected: no client FATAL, and the `NETOBJ-CLIENT` transition census shows
-  at most one destroyed transition per object per sim. The pair logs already carry everything
-  needed (`NETOBJ-HOST`, `NETOBJ-CLIENT`, `NETHASH objs.list`).
+- **Fix (landed 2026-12-08):** option (1) only -- harden the guard to `o->model && o->model->obj`
+  before `objDeform`, and log the suppressed husk transition (D1115). Option (2) refuse-revive
+  was tried as D1167 and reverted (broke the clear acceptance). Option (3) dual-sim objective
+  destroy remains a design item. Reproduced again 2026-12-08 on mate's Dam/Facility-class
+  `obj 2 -> destroyed` then `FATAL 0xc0000005` at `sub_GAME_7F04B478+0x14` / `objDeform+0x34`.
+- **Verify:** same dual-sim object destroy (Facility tanks / any mortal setup object both sides
+  already destroyed) -- no client FATAL; husk log may appear; census may still oscillate but must
+  not crash.
 
 ## D1116: co-op -- an orphaned host loses the co-op gates mid-stage and hangs in the retail music-state trap
 
@@ -31679,3 +31684,139 @@ a 20 MB page.
 looks correct while the published page is soft, oversized or missing whole blocks. For anything a player
 reads, measure the render (fetch the page, count the structures) or measure the asset (file bytes and pixel
 size against the attribute) — the doc's own source proves neither.
+
+## D1243: XBLA intro / SELECT FILE backdrop drew neon green — FIXED 2026-12-08 (port only, port/src/xblafront.c)
+
+**Symptom.** With Mod.XblaHd / front HD on, the gun-barrel intro and SELECT FILE background were solid chroma-key green; folder photos and UI icons still looked HD.
+
+**Cause.** XBLA iles/texture/attract/barrel/default.rba paints ~57% of pixels as ~#01FF00 chroma (outside the white swirl). The 360 path keyed that out; our host draw uses G_RM_OPA_SURF + G_CC_DECALRGBA, so the green RGB was drawn opaque. Not a missing HD conversion.
+
+**Fix.** After decode, before 	expackHostAdd, replace chroma pixels (G>180, R<80, B<80) with opaque black. Blood frames are unchanged.
+
+**Verify.** Relaunch PAL with XBLA front on: intro + SELECT FILE backdrop black with HD swirl; folders unchanged. Log line: gun-barrel backdrop … (chroma keyed).
+
+## D1244: title attract demo dies in ~1s (gun pitches into the floor, then fade to title) — FIXED 2026-12-08 (port only, `port/src/input.c` + log in `ramromreplay.c`)
+
+**Symptom.** After the title idle timeout, Dam (etc.) attract loads, the PP7 dips toward the ground, then the demo fades back to the title within about a second (prev.log: STAGE 33 @ frame 5964 → STAGE 90 @ 5999).
+
+**Cause.** Attract demos run as `MENU_RUN_STAGE` with a live first-person camera, so PC mouse look (direct `vv_theta`/`vv_verta` and the stick/C-button mouse path) still ran. Recorded pad playback owns ContData PLAYBACK, but `ramrom_replay_handler` cancels on *any* ContData REGULAR button — mouse-derived C-buttons / fire bits counted. Direct look also desynced the demo stream.
+
+**Fix.** While `get_is_ramrom_flag()`: ignore mouse buttons in `actHeld`, discard mouse deltas, and refuse hip/pad/gyro direct look (same class as the scripted-camera gate). Keyboard/gamepad still cancel the demo. One-shot `D1244: attract demo fade-to-title` log line remains for natural ends / intentional skips.
+
+**Verify.** Idle on title until Dam (or another) attract plays for several seconds without the gun slamming into the floor; a key/pad press still returns to title.
+
+## D1245: SELECT FILE HD barrel looked solid black after D1243 chroma key — FIXED 2026-12-08 (port only, `port/src/xblafront.c`)
+
+**Symptom.** After D1243 keyed XBLA chroma green to opaque black, SELECT FILE showed a pure-black field with a harsh white swirl (user: "not meant to be black").
+
+**Cause.** N64 file-select is not black behind the swirl. `front.c` clears the border black, then `title2.c` draws an I8 barrel modulated over a vertical grey gradient (`0x14,0x14,0x14` → `0x32,0x32,0x32`). Opaque-black keyed pixels erased that gradient.
+
+**Fix.** Key chroma to alpha=0 (soft green threshold), paint the same top→bottom gradient first, then XLU `DECALRGBA` the HD swirl over it. Intro eye path still passes black→white and keeps its look.
+
+**Verify.** SELECT FILE background is dark grey gradient with HD swirl (not pure black / not neon green); intro barrel still readable.
+
+## D1246: Monitor option sometimes showed the wrong display as selected — FIXED 2026-12-08 (port only, `port/src/video.c` + `optionsoverlay.c`)
+
+**Symptom.** PC Options / F10 Monitor row or dropdown highlighted a different monitor than the one the game window was on.
+
+**Cause.** The UI read `cfgDisplay` (the saved preference) and never reconciled it with `SDL_GetWindowDisplayIndex`. Dragging the window, a bounds-centre move that straddled two displays, or a failed relocate left the preference and the live window out of sync.
+
+**Fix.** `videoGetDisplayActual()` reports the live 1-based display. When the preference is pinned (`cfgDisplay > 0`), `videoGetDisplay()` follows the live display and rewrites the preference on mismatch; the kind-5 display move and `videoSaveWindowState` do the same. Auto still selects preference 0, with the value column showing `Auto (N: name)` for the live monitor.
+
+**Verify.** With two monitors: pin Monitor 2, confirm the window and the row both name monitor 2; drag to monitor 1 and reopen the dropdown — selection follows; Auto shows Auto plus the current monitor.
+
+## D1247: MP character select — cannot go back after both seats lock in; KBM+one-pad seat shift on setup screens — FIXED 2026-12-08 (port: `front.c` `#ifdef PORT`, `input.c`)
+
+**Symptom.** (1) After both players locked a character, B/Escape could not unlock — the menu had already advanced to MP Options. (2) Keyboard/mouse + one pad could not drive player 2 on character / handicap / control / teams screens (ROADMAP known issue).
+
+**Cause.** (1) N64 advances the frame `size_mp_select_image_player[i]` hits `0xb` for every seat (~11 frames after the last lock), so the B deselect path is only live for a blink. (2) `slotPad` / `padSeatForSlot` only applied the KBM→P1 / pad→P2 shift when `inputMpSplit()` (in-stage), so menus left the pad on seat 0.
+
+**Fix.** (1) Under `#ifdef PORT`, require Start (player 1) after every seat is ready before `frontChangeMenu(MENU_MP_OPTIONS)` — B/Escape can still clear a lock. (2) `inputMpShiftPads()` ORs the per-player setup menus (`MENU_MP_CHAR_SELECT` / `HANDICAP` / `CONTROL_STYLE` / `TEAMS`) into the same seat shift used in a match; `inputMpPadsOwnP1` follows.
+
+**Verify.** 2P character select: lock both, press B on either seat — unlocks; Start advances to options. KBM + one pad: pad confirms player 2; Escape still unlocks player 1.
+
+## D1248: XBLA HD -- explosions / scorches / impacts / glass float in the sky near the prop (room-matrix vtx scale)
+
+**Status:** FIXED in code 2026-12-08 (`#ifdef PORT`; `bgroomtrans.c` + call sites in `explosion.c` / `glass2.c`). By-eye owed under `Mod.XblaHd`.
+
+**Symptom (playtest).** Barrel explosions look right but spawn in a seemingly random spot in the sky near the barrels, not on them. Same class would misplace scorches, bullet impacts, smoke billboards and glass shards. Scope "invisible wall" / corridor aim feel is a related but separate HD-visual-vs-N64-collision mismatch (HD mesh can sit outside the N64 stan/box -- D1014); not primarily aspect ratio (D334 keeps projection and `c_perspaspect` in sync).
+
+**Cause.** D1009 writes HD room corners times `portXblaRoomVtxScale` (power-of-two finer s16 units) and `setupRoomTransformationMatrix` divides the room matrix by that scale so the mesh lands at the N64 place. Explosion / smoke / scorch / impact / glass verts are still built in N64 file units (`(world * room_data_float1) - roomOrigin`). Under the HD room matrix they shrink toward the room origin -- read as floating near the prop, often "in the sky".
+
+**Fix.** `applyRoomMatrixToDisplayListN64Verts`: after the normal room matrix, `MUL` a float scale of `vs` when HD rooms are active and `vs != 1`. HD room draws keep `applyRoomMatrixToDisplayList`. Inert with HD off or `GE_XBNOVSCALE=1`.
+
+**Not this bug.** Aspect / native widescreen aim (D334/D484); sniper zoom floor (D484). Scope hits that feel like an invisible wall while looking at HD geometry are D1253 (bg hit must divide HD verts by `vs`).
+
+**Verify.** HD on, shoot a Dam barrel: fire sits on the barrel. `GE_XBNOVSCALE=1` was the pre-fix control (explosions already on the prop). HD off: unchanged.
+
+## D1249: co-op client crash on disconnect -- puppet ACT_ATTACK with null animfloats; host split bottom is the orphaned 2P layout
+
+**Status:** FIXED in code 2026-12-08 (`port/src/net/netchr.c`, `netplay.c`). By-eye owed. Mate log: `NET: disconnected (reason code 0)` then `FATAL: EXCEPTION: 0xc0000005` at `chrlvTickAttack` fault addr 0x28 (`recoil_end_frame`).
+
+**Not a single lost packet.** ENet peer timeout is 5..30 s (`ENET_PEER_TIMEOUT_*`). The log shows snap RX falling 12207 -> 3358 B/s and `framefix` 47 -> 193 in the last window, then disconnect. There is no auto-reconnect: `netplayFrameHook` calls `netplayDeactivate` and the session ends.
+
+**Cause (client crash).** While co-op is live, `coopChrSimBlocked` skips the client action switch (puppets). `ncApplyOne` still installed host `ACT_ATTACK` / `ACT_GOPOS` / ... after `memset` of the act union, so `animfloats` stayed NULL. On drop, `netCoopReset` clears the co-op request, the block lifts, and the next `chrlvTickAttack` null-derefs. Host "split screen, bottom broken" is the 2P layout with seat-1 draw hidden (D1174) but the half-height viewports still allocated -- not a separate crash.
+
+**Fix.** (1) `ncApplyOne` only keeps `STAND` / `DEAD` / `NULL` / `INIT` from the wire; other acts become `STAND` (model anim still syncs). (2) `netChrClientSanitiseActions` before client `netCoopReset` on deactivate.
+
+**Verify.** Drop the client mid-Dam (unplug / kill net): client stays up without 0xc0000005; host keeps playing with the remote seat view hidden. No reconnect expected until a future feature.
+
+## D1250: co-op mid-stage soft reconnect -- host keeps listening, client retries for 60 s, then both fall back to the old disconnect path
+
+**Status:** FIXED in code 2026-12-08 (`port/src/net/net.c`, `port/src/net/netplay.c`, `port/src/net/coopmode.c`, `port/src/input.c`, `port/src/optionsoverlay.c`). By-eye owed on two machines / a brief real network drop.
+
+**Symptom.** A brief 4G drop ended the whole co-op session. The host deactivated as soon as `netServerPeerConnected()` fell false, and the client deactivated as soon as ENet reported `NET_CLIENT_DISCONNECTED`. There was no retry path.
+
+**Cause.** The old disconnect path was terminal on both sides: `netplayDeactivate()` ran immediately, and `netDeinit()` destroyed the host listen socket. Even if the client tried to reconnect, there was nothing left to join. The D1249 crash fixed what happened *after* the client resumed local sim, but the session still died.
+
+**Fix.** Soft reconnect, mid-stage only. When a peer drops under a live non-results stage, the host keeps the stage and ENet host alive for 60 seconds; the client tears down only its dead client socket (`netClientResetForRetry`) and retries `netClientConnect()` to the remembered address with a 1s/2s/3s capped backoff. Both sides keep `s_active`, so the co-op gates stay in their session form during the wait; the client therefore remains in the puppet path and does not re-open the D1249 null-`animfloats` hole. The reconnect wait now also presents as a real soft pause: seat-0 input is neutralised, the co-op sim-owner / anim-pass gates stay closed, and `optionsoverlay.c` draws a centred F10-style `RECONNECTING` card with live status plus a countdown. If the client re-handshakes in time, the wait clears and the ordinary stage beacon / snap flow resumes. If the timer expires, the stage ends, or the host refuses, both sides fall through to the old deactivate path.
+
+**Out of scope (still true).** No auto-rejoin after either side already returned to the title; no longer ENet timeout; no seat migration to a different machine.
+
+**Verify.** Two machines, Dam co-op. Brief drop (< 60 s): both screens show the reconnect modal, local controls stay locked, the host keeps the mission live, the client logs reconnect attempts then `rejoined ... mid-stage`, session resumes, no `0xc0000005`. Long drop (> 60 s): countdown expires, both sides take the old disconnect/deactivate path, with the D1249 sanitise still covering the client.
+
+## D1251: reconnect modal drew solid colour blocks instead of glyphs; co-op campaign respawn could land on unwalkable prop pads
+
+**Status:** FIXED in code 2026-12-08 (`optionsoverlay.c`, `netplay.c`). By-eye owed.
+
+**Reconnect text (mate screenshot).** The closed-overlay reconnect card used Zurich Bold via `drawBody` without the open-F10 microcode / HUD-scale path, so glyphs became solid yellow/green rectangles (metrics OK, texture not sampled). Fix: Bank Gothic via `drawText` (same path as the closed-panel FPS counter), re-arm `microcode_constructor` after the fills, uppercase the status lines, centre under `PORT_HUD_ASPECT`.
+
+**Bad co-op respawn.** Host campaign pad pick (`npCoopPickRespawnPad`, D1074) walked the *full* setup pad list. That includes AI/camera/prop pads that still have a stan, so a seat could land on top of a generator (or similar) with no walkable floor around it -- D1058-class freeze for that player (and often the teammate if both got a bad pad). Fix: prefer `g_Startpad` / `startpadcount` (intro player spawn pads); only fall back to the full list when no startpad is >= 100 units from the living teammate. Follow-up 2026-12-08: indexing a startpad via `(cand - pads)` as `u16` blew up when `g_Startpad[1]` was the module-static synth pad from `coopSpawnEnsureDistinctPads` (Cradle host+client both logged `pad 42548`); resolve by pointer equality walk, skip non-setup pads.
+
+**Related.** Co-op "invisible walls" / floating bullet holes with XBLA HD rooms on are D1253 (HD vtx scale on the bg hit path). The explosion sky-offset half of that report is D1248. Mate log 2026-12-08 confirmed `Mod.XblaHd = 1` on the machine showing floating bullet holes.
+
+## D1252: co-op client guards appear unarmed (held bits never create weapon props)
+
+**Status:** FIXED in code 2026-12-08 (`port/src/net/netchr.c`); by-eye owed. Residual: stand-in KF7 until the wire carries the real ITEM id.
+
+**Symptom.** Mate (client) sees guards aiming/walking with empty hands; host has guns. Screenshots on Surface + Cradle. `NETSNAP-CLI` showed `ev(... fire=0)` while `hit`/`death` counted -- fire events arrived but `ncApplyEvents` skipped every muzzle flash because `weapons_held[hand] == NULL`.
+
+**Cause.** Host encodes held-hand presence in the snapshot (`F_HEALTH+1` bits) but the client never applied them. `ncSpawnUnknown` reinforcements got a body and no gun; puppet clients also never run the AI equip path that gives many setup guards their weapons.
+
+**Fix.** `ncEnsureHeldWeapons`: when a held bit is set and that hand is empty, `chrGiveWeapon(..., PROP_CHRKALASH, ITEM_AK47, ...)` (KF7 Soviet stand-in). Called from `ncApplyOne` and after `ncSpawnUnknown`. Real per-guard weapon ids on the wire are still owed.
+
+## D1253: XBLA HD -- invisible walls / floating bullet holes (bg hit used HD verts without `/vs`)
+
+**Status:** FIXED in code 2026-12-08 (`#ifdef PORT` in `src/game/bg.c`). By-eye owed under `Mod.XblaHd=1`. HD textures stay on.
+
+**Symptom.** With XBLA HD rooms active, scope shots stop in empty air or leave impact holes floating off the visible wall; walking/aiming into corridors can feel blocked where the eye sees open space. A/B: `Mod.XblaHd=0` / `GE_XBROOMS=0` restores normal hits. Mate log 2026-12-08: HD on while floating holes were present.
+
+**Cause.** D1009 writes served HD room corners times `portXblaRoomVtxScale` (power-of-two finer s16 units); the room matrix divides by `vs` so the mesh draws at the N64 place (D1248 covers explosions/scorches/impacts that still used N64-unit verts under that matrix). Background bullet tests already walk the served HD primary GDL + verts (`bgBuildRoomVtxBounds` / `bgTestRayIntersectionInRoom`), but they treated the scaled verts as file units. Collision therefore sat `vs` times farther from the room origin than the drawn wall -- invisible hit volume and impacts that do not meet the visible surface. Not a reason to turn HD off; not the unused XBLA `*_hits` path.
+
+**Fix.** When HD rooms are active and `vs != 1`, divide local vert coords by `vs` before batch AABB assembly and before the ray/triangle test (same file-unit space as `fromscaled`/`toscaled`). Inert with HD off or `GE_XBNOVSCALE=1`. Declared `portXblaRoomVtxScale` in `xblalevelgame.h`.
+
+**Not this bug.** Stan walk collision vs HD detail that extends past the N64 floor mesh (still N64 stan); D1248 explosion/scorch sky offset (already fixed). Residual HD-vs-N64 *shape* mismatch where the Xbox mesh genuinely differs is separate and smaller once scale is correct.
+
+**Verify.** HD on, shoot a Dam/Facility wall: impact sits on the visible surface; open HD corridor air does not stop the shot. `GE_XBNOVSCALE=1` and HD off unchanged.
+
+## D1254: Bunker HD load hard-freezes (~1.8 s in) -- kernel heartbeat, render STILL IN FRAME
+
+**Status:** FIXED in code 2026-12-09. By-eye owed (Bunker + HD + previously exclusive fullscreen).
+
+**Symptom.** Menu → Bunker with `Mod.XblaHd=1`. Level builds fine (235 ms), `STAGE 9` starts, ~90 frames draw, then permanent freeze. Heartbeat: no frame for 8/13/18 s at frames=1471; all game threads in `WaitForMultipleObjects`; quit logs `render STILL IN FRAME`. Solo, PAL, tip `10862b42`. Headless `-level_09` to quitframe 1600 did **not** repro.
+
+**Cause (two cooperating classes).** (1) D917: the master display-list halves are adjacent; an HD overrun of the build half smashes the half the render worker is still drawing → `gfx_run_dl` never sees `G_ENDDL` → worker stays in frame forever. (2) Exclusive fullscreen (`Video.FullscreenMode=1`) on Qualcomm/Adreno (this machine's audio path is Qualcomm Aqstic; WoA) is a known mid-frame hang class; focus-change / mode churn around a heavy HD load trips it.
+
+**Fix.** (a) D917 completion: 4 KB `G_ENDDL`-filled guard between the two XBLA gfx halves; `dynGetFreeGfx2` uses per-half ends and plants `G_ENDDL` at the half tail on first overrun. (b) `gfx_run_dl` aborts after 2M commands with an ERROR log instead of hanging the worker. (c) Adreno/Qualcomm counted as low-end tags; every boot, exclusive fullscreen is forced to borderless on those GPUs.
+
+**Verify.** Bunker HD from the menu with the prior exclusive setting: no heartbeat hang; log may show `D1254: exclusive fullscreen disabled`. Headless bunker still quits cleanly.

@@ -636,6 +636,22 @@ const char *sysGetExeDir(void)
     return exeDir;
 }
 
+void sysPathBesideExe(char *out, size_t outsz, const char *rel)
+{
+    const char *e;
+    if (!out || outsz == 0)
+        return;
+    if (!rel)
+        rel = "";
+    e = sysGetExeDir();
+    /* sysGetExeDir starts as "." until filled; treat that as unknown. */
+    if (e && e[0] && !(e[0] == '.' && e[1] == 0))
+        snprintf(out, outsz, "%s/%s", e, rel);
+    else
+        snprintf(out, outsz, "%s", rel);
+    out[outsz - 1] = 0;
+}
+
 /*
  * Expand the "$S/" (data dir) and "$E/" (exe dir) prefixes used throughout
  * the port. Anything else is returned unchanged (relative to the CWD).

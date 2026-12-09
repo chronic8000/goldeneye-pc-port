@@ -904,6 +904,13 @@ void netClientStop(void)
     s_refuseReason[0] = 0;
 }
 
+void netClientResetForRetry(void)
+{
+    netTearDownClient();
+    s_clientState = NET_CLIENT_NONE;
+    s_refuseReason[0] = 0;
+}
+
 int netPresenceQuery(const char *host, u16 port)
 {
     ENetAddress to;

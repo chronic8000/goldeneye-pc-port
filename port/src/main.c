@@ -368,7 +368,7 @@ int main(int argc, char **argv)
      *     loader loads at 0x140000000 and those relocations are no-ops; if we
      *     ever got relocated, every such slot would be silently corrupted.
      *     Fail loudly instead. */
-#if defined(PLATFORM_WINDOWS)
+#if defined(PLATFORM_WINDOWS) && !defined(PLATFORM_ARM)
     if (sysImageBase() != 0x140000000ul) {
         sysLogPrintf(LOG_ERROR,
             "image loaded at %p, expected preferred base 0x140000000; "
@@ -377,9 +377,10 @@ int main(int argc, char **argv)
         return 1;
     }
 #else
-    /* Linux/ELF no-PIE: dram_syms.s absolute symbols resolve to their literal
-     * values independent of the image base (no .refptr indirection), so the
-     * load address is not constrained. sysImageBase() is a stub here anyway. */
+    /* Linux/ELF no-PIE and Windows ARM64 (where ASLR is mandatory and
+     * tools_pc/fix_arm64_relocs.py converts absolute-symbol .reloc entries to
+     * IMAGE_REL_BASED_ABSOLUTE): absolute DRAM/ROM symbols keep their literal
+     * values independent of the image base. */
 #endif
 
     /* 2b. Reserve the N64-DRAM region: s32-safe view @ 0x70000000 (cfb_16,

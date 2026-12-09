@@ -29,6 +29,7 @@
 #include "config.h"
 #include "portaddr.h"
 #include "xbla.h"
+#include "xblafront.h"
 #include "xblaprops.h"
 #include "xblacaff.h"
 #include "xblaarchive.h"
@@ -44,9 +45,19 @@ extern char *getenv(const char *name);
 
 #define XB_ADDED "added-content"
 #define XB_PACK "xbla"
-#define XB_OUT "mods/xbla/textures"
-#define XB_STAMP "mods/xbla/textures/.xbla-stamp"
+#define XB_OUT_REL "mods/xbla/textures"
 #define XB_MAXDIM 4096
+
+/* Live paths beside the exe so a zipped deps/ folder works wherever it is
+ * extracted (CWD may not be the binary's folder). Filled in xblaInit. */
+static char g_out[760];     /* mods/xbla/textures */
+static char g_stamp[780];   /* …/.xbla-stamp */
+
+static void xblaBindPaths(void)
+{
+    sysPathBesideExe(g_out, sizeof(g_out), XB_OUT_REL);
+    snprintf(g_stamp, sizeof(g_stamp), "%s/.xbla-stamp", g_out);
+}
 
 /* orient: transform of the XBLA image giving the N64 image -- bit2 transpose
  * first, then bit0 flip vertical, bit1 flip horizontal. Returns a new image
@@ -97,7 +108,7 @@ static int pngChunk(FILE *f, const char *type, const uint8_t *data, uint32_t len
 }
 
 /* RGBA -> PNG (RGB colour type when fully opaque). Writes to tmp then renames. */
-static int xbWritePng(const char *path, const uint8_t *rgba, int w, int h)
+int xblaWritePng(const char *path, const uint8_t *rgba, int w, int h)
 {
     static const uint8_t sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
     size_t n = (size_t)w * h, i, bpp, rowb;
@@ -327,7 +338,7 @@ static uint64_t dumpSignature(int *missing)
 
 static void clearCache(void)
 {
-    DIR *d = opendir(XB_OUT);
+    DIR *d = opendir(g_out);
     struct dirent *de;
     if (!d)
         return;
@@ -336,7 +347,7 @@ static void clearCache(void)
         size_t n = strlen(fn);
         char p[400];
         if (n >= 8 && !strcmp(fn + n - 4, ".png") && fn[0] >= '0' && fn[0] <= '9') {
-            snprintf(p, sizeof(p), "%s/%s", XB_OUT, fn);
+            snprintf(p, sizeof(p), "%s/%s", g_out, fn);
             remove(p);
         }
     }
@@ -425,7 +436,10 @@ static void convertPath(int pi, int r0, int r1, struct XbStats *st)
             }
         }
         if (!gpu) { st->nodata++; continue; }
-        /* safety net: only genuine HD replacements (strictly larger than the N64 original) */
+        /* safety net: only genuine HD replacements (strictly larger than the N64 original).
+         * Also reject placeholder N64 dims (≤2×2 / area≤4): a 1×1 stand-in matched to a
+         * 512×512 XBLA picture (Library tex1671) is never a real surface replacement. */
+        if ((long)row->n64w * row->n64h <= 4) { st->baddim++; continue; }
         if ((long)w * hh <= (long)row->n64w * row->n64h) { st->notlarger++; continue; }
         if (w < 1 || hh < 1 || w > XB_MAXDIM || hh > XB_MAXDIM) { st->baddim++; continue; }
         if (fmt != XB_FMT_8888 && fmt != XB_FMT_DXT1 && fmt != XB_FMT_DXT3 && fmt != XB_FMT_DXT5) { st->badfmt++; continue; }
@@ -436,8 +450,8 @@ static void convertPath(int pi, int r0, int r1, struct XbStats *st)
         if (!out) { st->badfmt++; continue; }
         for (k = 0; k < ow * oh; k++)
             if (out[k * 4 + 3] != 255) { st->alpha++; break; }
-        snprintf(fn, sizeof(fn), XB_OUT "/%04d.png", row->texnum);
-        if (xbWritePng(fn, out, ow, oh))
+        snprintf(fn, sizeof(fn), "%s/%04d.png", g_out, row->texnum);
+        if (xblaWritePng(fn, out, ow, oh))
             st->converted++;
         else
             st->werr++;
@@ -540,29 +554,45 @@ void xblaInit(void)
         return;
     }
 
-    /* added-content/ beside the exe (the working dir); data/ as the fallback
-     * when that is not writable. The HD layer alone only searches them. */
-    snprintf(g_added, sizeof(g_added), "%s", XB_ADDED);
+    /* Paths live beside the exe so a zip of that folder is self-contained. */
+    xblaBindPaths();
+
+    /* added-content/: prefer next to the exe, then CWD, then data/. */
+    sysPathBesideExe(g_added, sizeof(g_added), XB_ADDED);
     if (!importer) {
-        if (!isDir(g_added))
-            snprintf(g_added, sizeof(g_added), "data/%s", XB_ADDED);
-    } else if (!ensureDir(g_added)) {
-        snprintf(g_added, sizeof(g_added), "data/%s", XB_ADDED);
-        if (!ensureDir(g_added)) {
-            sysLogPrintf(LOG_WARNING, "xbla: cannot create '%s'; importer off", XB_ADDED);
-            return;
+        if (!isDir(g_added)) {
+            snprintf(g_added, sizeof(g_added), "%s", XB_ADDED);
+            if (!isDir(g_added))
+                snprintf(g_added, sizeof(g_added), "data/%s", XB_ADDED);
         }
-        sysLogPrintf(LOG_INFO, "xbla: using fallback folder '%s'", g_added);
+    } else if (!ensureDir(g_added)) {
+        snprintf(g_added, sizeof(g_added), "%s", XB_ADDED);
+        if (!ensureDir(g_added)) {
+            snprintf(g_added, sizeof(g_added), "data/%s", XB_ADDED);
+            if (!ensureDir(g_added)) {
+                sysLogPrintf(LOG_WARNING, "xbla: cannot create '%s'; importer off", XB_ADDED);
+                return;
+            }
+        }
+        sysLogPrintf(LOG_INFO, "xbla: using folder '%s'", g_added);
     }
     if (importer)
         writeReadme(g_added);
 
     /* Mod.XblaDump names the folder outright (the Bean folder or its files/);
-     * a wrong path falls back to the added-content/ search. */
+     * a wrong path falls back to the added-content/ search. Relative paths
+     * also try beside the exe. */
     if (cfgXblaDump[0] && xblaArchiveIsSupported(cfgXblaDump))   /* E1: the release's .7z itself */
         found = unpackAndFind(cfgXblaDump);
     else if (cfgXblaDump[0]) {
+        char dumpTry[760];
         found = dumpAt(cfgXblaDump);
+        /* Relative only — absolute paths (drive letter / UNC / Unix root) stay as-is. */
+        if (!found && cfgXblaDump[0] != '/' && cfgXblaDump[0] != '\\' &&
+            !(cfgXblaDump[0] && cfgXblaDump[1] == ':')) {
+            sysPathBesideExe(dumpTry, sizeof(dumpTry), cfgXblaDump);
+            found = dumpAt(dumpTry);
+        }
         if (!found)
             sysLogPrintf(LOG_WARNING, "xbla: Mod.XblaDump '%s' holds no files/new + files/original; searching '%s'",
                          cfgXblaDump, g_added);
@@ -579,19 +609,30 @@ void xblaInit(void)
         else if (archives)
             sysLogPrintf(LOG_INFO, "xbla: archive(s) in '%s' hold no GoldenEye release (.zip / .rar are not read; unpack them first)", g_added);
         else
-            sysLogPrintf(LOG_INFO, "xbla: no XBLA dump in '%s'%s%s%s (Mod.XblaDump names one elsewhere)", g_added,
+            sysLogPrintf(LOG_INFO, "xbla: no XBLA dump in '%s'%s%s%s (put Bean under added-content/ next to the exe)", g_added,
                          cfgXblaDump[0] ? "; Mod.XblaDump '" : "", cfgXblaDump, cfgXblaDump[0] ? "' neither" : "");
         return;
     }
+    /* Intro/menu HD (barrel, blood, icons) needs the dump whenever HD or the
+     * pack is on; icon PNGs only when the pack will be selected next. */
+    {
+        char mods[760], mx[780];
+        sysPathBesideExe(mods, sizeof(mods), "mods");
+        snprintf(mx, sizeof(mx), "%s/xbla", mods);
+        if (!ensureDir(mods) || !ensureDir(mx) || !ensureDir(g_out))
+            sysLogPrintf(LOG_WARNING, "xbla: cannot create '%s' (front-end icon export skipped)", g_out);
+    }
+    xblaFrontBoot(g_files, strcmp(pp.val, XB_PACK) == 0);
+
     if (strcmp(pp.val, XB_PACK) != 0) {
         sysLogPrintf(LOG_INFO, "xbla: dump found at '%s' (texture importer off: Video.TexturePack=xbla turns it on)", g_files);
         return;
     }
 
     sig = dumpSignature(&missing);
-    snprintf(want, sizeof(want), "xbla-import 1 map=%08x dump=%016llx", XBLA_MAP_HASH, (unsigned long long)sig);
+    snprintf(want, sizeof(want), "xbla-import 1 map=%08x dump=%016llx front=2", XBLA_MAP_HASH, (unsigned long long)sig);
     have[0] = 0;
-    f = fopen(XB_STAMP, "rb");
+    f = fopen(g_stamp, "rb");
     if (f) {
         size_t n = fread(have, 1, sizeof(have) - 1, f);
         have[n] = 0;
@@ -609,13 +650,14 @@ void xblaInit(void)
         struct XbStats st;
         int r = 0, pi;
         clock_t t0 = clock();
+        char frontStamp[800];
         memset(&st, 0, sizeof(st));
-        if (!ensureDir("mods") || !ensureDir("mods/xbla") || !ensureDir(XB_OUT)) {
-            sysLogPrintf(LOG_WARNING, "xbla: cannot create '%s'", XB_OUT);
-            return;
-        }
-        remove(XB_STAMP);
+        remove(g_stamp);
         clearCache();
+        /* Front icons live beside the mapped PNGs; re-export after clear. */
+        snprintf(frontStamp, sizeof(frontStamp), "%s/.xbla-front-stamp", g_out);
+        remove(frontStamp);
+        xblaFrontBoot(g_files, 1);
         while (r < XBLA_MAP_ROWS) {
             int r1 = r;
             pi = xblaMap[r].path;
@@ -624,7 +666,7 @@ void xblaInit(void)
             convertPath(pi, r, r1, &st);
             r = r1;
         }
-        f = fopen(XB_STAMP, "wb");
+        f = fopen(g_stamp, "wb");
         if (f) {
             fprintf(f, "%s\n", want);
             fclose(f);
@@ -635,8 +677,16 @@ void xblaInit(void)
                      "format/decode %d, size %d, write %d, not larger %d) in %d ms -> %s",
                      g_files, XBLA_MAP_ROWS, st.converted, st.alpha, XBLA_MAP_ROWS - st.converted,
                      st.nofile, st.badcaff, st.noord, st.badhash, st.nodata, st.badfmt, st.baddim, st.werr, st.notlarger,
-                     (int)((clock() - t0) * 1000 / CLOCKS_PER_SEC), XB_OUT);
+                     (int)((clock() - t0) * 1000 / CLOCKS_PER_SEC), g_out);
     }
+}
+
+/* Directory where the importer writes / texpack reads pack PNGs (beside exe). */
+const char *xblaTexturesDir(void)
+{
+    if (!g_out[0])
+        xblaBindPaths();
+    return g_out;
 }
 
 /* Root of the player's XBLA dump ("<dump>/files") once xblaInit() found one,

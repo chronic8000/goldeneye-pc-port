@@ -536,6 +536,39 @@ Gfx * applyRoomMatrixToDisplayList(Gfx *gdl,int roomID)
     return gdl;
 }
 
+#ifdef PORT
+/*
+ * D1248: HD rooms (D1009) write corners times portXblaRoomVtxScale and the
+ * room matrix divides that out so the mesh lands at the N64 place. Explosion
+ * / smoke / scorch / impact / glass verts are still built in N64 file units
+ * ((world * float1) - roomOrigin) — under that matrix they shrink toward the
+ * room origin and read as "floating in the sky near the prop". Multiply them
+ * back by vs after the room matrix (MUL float scale; inert when vs == 1 or
+ * HD rooms are off).
+ */
+Gfx * applyRoomMatrixToDisplayListN64Verts(Gfx *gdl, int roomID)
+{
+    extern float portXblaRoomVtxScale(int room);
+    extern void *dynAllocate(s32 size);
+    f32 vs;
+
+    gdl = applyRoomMatrixToDisplayList(gdl, roomID);
+    if (!portXblaRoomsActive())
+        return gdl;
+    vs = portXblaRoomVtxScale(roomID);
+    if (vs != 1.0f) {
+        Mtxf *s = (Mtxf *)dynAllocate(sizeof(Mtxf));
+        matrix_4x4_set_identity(s);
+        s->m[0][0] = vs;
+        s->m[1][1] = vs;
+        s->m[2][2] = vs;
+        gSPMatrix(gdl++, osVirtualToPhysical(s),
+                  G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH | G_MTX_FLOATS);
+    }
+    return gdl;
+}
+#endif
+
 
 /**
  * Returns the position of a room by its roomID.

@@ -852,17 +852,24 @@ void texpackInit(const char *packName)
         return;
     }
 
-    /* Texture packs are mods: mods/<name>/textures/ (the same mods/<name>/
-     * root rommod uses for mod.json). data/texpacks/<name>/ is the legacy
-     * location, still accepted so existing installs keep working. */
-    snprintf(dirpath, sizeof(dirpath), "mods/%s/textures", packName);
-    d = opendir(dirpath);
+    /* Texture packs are mods: mods/<name>/textures/ beside the exe first
+     * (portable zip layout), then CWD, then legacy data/texpacks/<name>/. */
+    {
+        char rel[96];
+        snprintf(rel, sizeof(rel), "mods/%s/textures", packName);
+        sysPathBesideExe(dirpath, sizeof(dirpath), rel);
+        d = opendir(dirpath);
+        if (!d) {
+            snprintf(dirpath, sizeof(dirpath), "%s", rel);
+            d = opendir(dirpath);
+        }
+    }
     if (!d) {
         snprintf(dirpath, sizeof(dirpath), "data/texpacks/%s", packName);
         d = opendir(dirpath);
     }
     if (!d) {
-        sysLogPrintf(LOG_WARNING, "texpack: no 'mods/%s/textures' or 'data/texpacks/%s' directory; no replacements",
+        sysLogPrintf(LOG_WARNING, "texpack: no 'mods/%s/textures' (exe or cwd) or 'data/texpacks/%s'; no replacements",
                      packName, packName);
         return;
     }

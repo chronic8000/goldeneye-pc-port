@@ -38,6 +38,9 @@ void netChrFrame(int isHost);                     /* host: snapshot + send; clie
 void netChrOnSnap(const u8 *payload, u16 len);    /* client: one NET_MSG_SNAP part */
 u16  netChrClientAck(void);                       /* client: newest applied seq (0xFFFF none) */
 void netChrHostOnAck(u16 ack);                    /* host: the client's ack (off its MOVE) */
+/* D1249: before a client resumes local AI after the session drops, clear
+ * puppet action unions that were never built (ACT_ATTACK.animfloats etc.). */
+void netChrClientSanitiseActions(void);
 
 #endif /* GE_ONLINE */
 #endif /* PORT_NET_NETCHR_H */

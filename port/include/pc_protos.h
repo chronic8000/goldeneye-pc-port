@@ -70,7 +70,8 @@ unsigned short ntohs(unsigned short);
 unsigned long ntohl(unsigned long);
 #endif
 
-int GetCurrentThreadStackLimits();
+/* GetCurrentThreadStackLimits: declared by <processthreadsapi.h> on modern
+ * MinGW (VOID WINAPI (PULONG_PTR, PULONG_PTR)). Do not K&R-stub it here. */
 int _Printf();
 s32 __scSchedule();
 s32 __scTaskComplete();

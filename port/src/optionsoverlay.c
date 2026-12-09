@@ -65,6 +65,7 @@ extern MENU current_menu;
 #include "moddrop.h"   /* D1046: drop/import notice */
 #include "../fast3d/gfx_api.h"
 #ifdef GE_ONLINE
+#include "net/netplay.h"   /* D1250: soft reconnect modal */
 #include "net/netmenu.h"   /* D1067: the Online page */
 #endif
 
@@ -107,7 +108,8 @@ enum { ROW_TOGGLE, ROW_SLIDER, ROW_ENUM, ROW_MSAA, ROW_RES, ROW_ACTION, ROW_FPSC
        ROW_PADBIND /* D469: gamepad button capture (per seat) */,
        ROW_PADSEAT /* D469: which controller seat the pad rows edit */,
        ROW_AUDIODEV /* D470: audio output device (string, cycles Default + enumerated) */,
-       ROW_MOD      /* D977: installed mod to boot with (string, cycles None + mods/<name>/mod.json) */ };
+       ROW_MOD      /* D977: installed mod to boot with (string, cycles None + mods/<name>/mod.json) */,
+       ROW_DISPLAY  /* monitor selector (0 = Auto, 1..N = display index + 1) */ };
 
 /* D346: wording pass -- Nightdive/Turok + PD-port conventions: title-case
  * On/Off, no all-caps value strings. Display-only; config stores 0/1 either way. */
@@ -254,6 +256,7 @@ static struct Row rows[] = {
     SEP(V1),
     { .key="Video.Fullscreen", .label="Fullscreen", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Video.FullscreenMode", .label="Fullscreen mode", .kind=ROW_ENUM, .step=1, .names=kFullscreenMode, .shownWhen="Video.Fullscreen", .shownValue=1 },   /* D511 */
+    { .key="Video.Display", .label="Monitor", .kind=ROW_DISPLAY },
     { .key="__CenterWindow", .label="Center window", .kind=ROW_ACTION, .shownWhen="Video.Fullscreen", .shownValue=0 },   /* D511: windowed only */
     { .key="__Resolution", .label="Resolution", .kind=ROW_RES },
     /* D447: Original letter/pillarboxes to the console aspect (4:3, or 16:9 while
@@ -312,11 +315,11 @@ static struct Row rows[] = {
     /* PD parity (maintainer list 2026-10-04): the long-standing ini key finally gets a row; default on. */
     { .key="Input.MouseEnabled", .label="Mouse enabled", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Input.MouseSensitivity", .label="Horizontal sensitivity", .kind=ROW_SLIDER, .step=10,
-      .uiMin=10, .uiMax=400 }, /* D443/D357: shown as a multiplier, raw 100 = 1.0x; storage unchanged */
+      .uiMin=10, .uiMax=500 }, /* D443/D357: shown as a multiplier, raw 100 = 1.0x; uiMax matches input.c 500 (upstream #162) */
     /* Wave A (v0.5.0, CONTROLLER-INPUT-PLAN item 6): Input.MouseYScale (extra
      * vertical/pitch sensitivity, %); input.c already applies it. */
     { .key="Input.MouseYScale", .label="Vertical sensitivity", .kind=ROW_SLIDER, .step=10,
-      .uiMin=10, .uiMax=400 }, /* D506: shown as a multiplier like the horizontal row, raw 100 = 1.0x */
+      .uiMin=10, .uiMax=500 }, /* D506: multiplier like horizontal; raised with #162 to match storage max */
     { .key="Input.MouseInvertY", .label="Invert look", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Input.MouseSmoothing", .label="Smoothing", .kind=ROW_SLIDER, .step=5, .unit="%" },
     { .key="Input.MouseRawInput", .label="Raw input", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
@@ -1427,7 +1430,7 @@ static void overlayInit(void)
         if (rows[i].kind == ROW_RES || rows[i].kind == ROW_ACTION ||
             rows[i].kind == ROW_HEADER || rows[i].kind == ROW_BOND_FILE ||
             rows[i].kind == ROW_PADSEAT || rows[i].kind == ROW_PADBIND || rows[i].kind == ROW_AUDIODEV ||
-            rows[i].kind == ROW_MOD ||
+            rows[i].kind == ROW_MOD || rows[i].kind == ROW_DISPLAY ||
             watchSettingsFieldForKey(rows[i].key) >= 0) {
             rows[i].found = 1;   /* not config-backed */
             continue;
@@ -1901,6 +1904,14 @@ static void rowAdjust(struct Row *r, int dir)
         sysLogPrintf(LOG_INFO, "optionsoverlay: mod -> \"%s\" (%s)", idx == 0 ? "None" : rommodListName(idx - 1), rommodSwapTag());
         break;
     }
+    case ROW_DISPLAY: {
+        int n = videoGetDisplayCount();
+        int cur = videoGetDisplay();
+        if (cur < 0 || cur > n) cur = 0;
+        int next = (cur + (dir >= 0 ? 1 : n)) % (n + 1);
+        videoRequestDisplay(next);
+        break;
+    }
     case ROW_ACTION:
         if (!strcmp(r->key, "__DisplayMode")) {   /* left/right steps Modern <-> Original N64; Custom -> Modern (right) / N64 (left) */
             int cur = displayModeNow();
@@ -2249,6 +2260,7 @@ static int rowIsDropdown(const struct Row *r)
     if (r->kind == ROW_RES) return !videoIsFullscreen() && s_resFitN > 0;
     if (r->kind == ROW_AUDIODEV) return 1;
     if (r->kind == ROW_MOD) return 1;
+    if (r->kind == ROW_DISPLAY) return 1;
     if (r->kind == ROW_ACTION && !strcmp(r->key, "__DisplayMode")) return 1;
     return 0;
 }
@@ -2328,6 +2340,18 @@ static void ddBuild(const struct Row *r)
             if (!strcmp(rommodListName(k), rommodConfiguredName())) s_ddCur = k + 1;
         }
         s_ddN = n + 1;
+    } else if (r->kind == ROW_DISPLAY) {
+        int n = videoGetDisplayCount();
+        if (n > DD_MAX - 1) n = DD_MAX - 1;
+        s_ddVals[0] = 0;
+        s_ddCur = videoGetDisplay();
+        if (s_ddCur < 0 || s_ddCur > n) s_ddCur = 0;
+        snprintf(s_ddLab[0], sizeof(s_ddLab[0]), "Auto");
+        for (int k = 0; k < n; k++) {
+            s_ddVals[k + 1] = k + 1;
+            snprintf(s_ddLab[k + 1], sizeof(s_ddLab[k + 1]), "%d: %.30s", k + 1, videoGetDisplayName(k));
+        }
+        s_ddN = n + 1;
     }
 }
 
@@ -2377,6 +2401,9 @@ static void ddConfirm(int k)
         rommodSetConfiguredName(val == 0 ? "" : rommodListName(val - 1));
         rommodRequestSwap(rommodConfiguredName());   /* D1041 */
         configSave();
+        break;
+    case ROW_DISPLAY:
+        videoRequestDisplay(val);
         break;
     case ROW_ACTION:   /* Display mode */
         if (val == 0) videoApplyPreset(VIDEO_PRESET_PORT);
@@ -2614,6 +2641,7 @@ static void rowResetSection(int iReset)
             continue;
         }
         if (r->kind == ROW_AUDIODEV) { audioDeviceRequest(""); continue; }   /* D470 */
+        if (r->kind == ROW_DISPLAY) { videoRequestDisplay(0); continue; }
         if (r->kind == ROW_PADBIND) {   /* D469: reset the action on every seat */
             inputPadBindingReset(inputPadActionForKey(r->key));
             r->bindSlot = 0;
@@ -3416,6 +3444,29 @@ static void valueText(int i, char *out, int n)
         else snprintf(out, n, "%s", cur);
         return;
     }
+    if (r->kind == ROW_DISPLAY) {
+        int cur = videoGetDisplay();
+        if (cur <= 0 || cur > videoGetDisplayCount()) {
+            /* D1246: Auto still names the live monitor so the row matches the
+             * screen the window is on (selection highlight stays on Auto). */
+            int actual = videoGetDisplayActual();
+            if (actual > 0 && actual <= videoGetDisplayCount()) {
+                char buf[64];
+                snprintf(buf, sizeof(buf), "Auto (%d: %s)", actual,
+                         videoGetDisplayName(actual - 1));
+                if (strlen(buf) > 24) snprintf(out, n, "Auto (%d)", actual);
+                else snprintf(out, n, "%s", buf);
+            } else {
+                snprintf(out, n, "Auto");
+            }
+        } else {
+            char buf[64];
+            snprintf(buf, sizeof(buf), "%d: %s", cur, videoGetDisplayName(cur - 1));
+            if (strlen(buf) > 24) snprintf(out, n, "%.22s..", buf);
+            else snprintf(out, n, "%s", buf);
+        }
+        return;
+    }
     if (r->kind == ROW_PADSEAT) {
         snprintf(out, n, "Pad %d%s", s_padSeat + 1, inputPadSeatPresent(s_padSeat) ? "" : " (none)");
         return;
@@ -3846,6 +3897,66 @@ static Gfx *drawWedge(Gfx *gdl, s32 x0, s32 x1, s32 baseY, double f, u32 ink)
     return drawTriDownAA(gdl, mx + 0.5, baseY + 1, 3, 6.0, PD_FOCUS_INNER);
 }
 
+#ifdef GE_ONLINE
+/* Closed-overlay reconnect card. Use Bank Gothic via drawText (the FPS path that
+ * already works while F10 is closed) -- not Zurich Bold / drawBody, which needs
+ * the open-panel microcode + HUD-scale setup and rendered as solid colour blocks
+ * on some machines (mate screenshot 2026-12-08). Bank Gothic is caps-only. */
+static void reconnectUpper(char *s)
+{
+    for (; s && *s; s++) {
+        if (*s >= 'a' && *s <= 'z')
+            *s = (char)(*s - 'a' + 'A');
+    }
+}
+
+static Gfx *drawReconnectModal(Gfx *gdl)
+{
+    char line1[128];
+    char line2[48];
+    const s32 fw = ovW();
+    const s32 fh = ovH();
+    const s32 boxW = 292;
+    const s32 boxH = 88;
+    const s32 x0 = (fw - boxW) / 2;
+    const s32 y0 = (fh - boxH) / 2 - 6;
+    const s32 x1 = x0 + boxW;
+    const s32 y1 = y0 + boxH;
+    const s32 titleY = y0 + 9;
+    const s32 bodyY = y0 + 33;
+    const s32 infoY = y0 + 51;
+    const s32 hintY = y0 + 69;
+    const char *title = "RECONNECTING";
+    const char *hint = "CONTROLS LOCKED WHILE RECONNECTING";
+
+    if (!ptrFontBankGothic || !ptrFontBankGothicChars)
+        return gdl;
+
+    netplayRejoinStatus(line1, sizeof(line1));
+    reconnectUpper(line1);
+    snprintf(line2, sizeof(line2), "%d SECONDS REMAINING", netplayRejoinSecondsLeft());
+
+    PORT_HUD_ASPECT(gdl, GE_HUD_ASPECT_CENTER);
+    gdl = fillRectC(gdl, 0, 0, fw, fh, 0x00000090u);
+    gdl = fillRectC(gdl, x0, y0, x1, y0 + 17, PD_TITLEBG);
+    gdl = fillRectC(gdl, x0, y0 + 17, x1, y1, PD_BODY);
+    gdl = fillRectC(gdl, x0, y0, x1, y0 + 1, PD_DIALOG_BORDER2);
+    gdl = fillRectC(gdl, x0, y1 - 1, x1, y1, PD_DIALOG_BORDER1);
+    gdl = fillRectC(gdl, x0, y0, x0 + 1, y1, PD_DIALOG_BORDER2);
+    gdl = fillRectC(gdl, x1 - 1, y0, x1, y1, PD_DIALOG_BORDER1);
+    gdl = fillRectC(gdl, x0, y0 + 17, x1, y0 + 18, PD_DIALOG_BORDER1);
+
+    /* Fills leave a primitive combine; re-arm text state like the open F10 path. */
+    gdl = microcode_constructor(gdl);
+    gdl = drawText(gdl, x0 + 12, titleY, title, PD_TITLE_TEXT);
+    gdl = drawText(gdl, (fw - measureText(line1)) / 2, bodyY, line1, PD_ITEM_UNFOCUSED);
+    gdl = drawText(gdl, (fw - measureText(line2)) / 2, infoY, line2, PD_ITEM_UNFOCUSED);
+    gdl = drawText(gdl, (fw - measureText(hint)) / 2, hintY, hint, PD_ITEM_DISABLED);
+    PORT_HUD_ASPECT(gdl, GE_HUD_ASPECT_NONE);
+    return gdl;
+}
+#endif
+
 static Gfx *overlayEmitLocked(void);
 
 /* D555 rework: Input.CrosshairCursor -- the mouse pointer over the overlay is the
@@ -3957,7 +4068,12 @@ static Gfx *overlayEmitLocked(void)
         char dropText[112];   /* D1046: mod drop/import notice, top-left */
         const int dropOn = moddropNoticeText(dropText, sizeof(dropText)) &&
                            ptrFontBankGothic && ptrFontBankGothicChars;
-        if ((!s_showFps || !s_fpsText[0]) && !s_missionTimeText[0] && !dropOn) {
+#ifdef GE_ONLINE
+        const int rejoinOn = netplayRejoinActive();
+#else
+        const int rejoinOn = 0;
+#endif
+        if ((!s_showFps || !s_fpsText[0]) && !s_missionTimeText[0] && !dropOn && !rejoinOn) {
             return NULL;   /* nothing appended -> golden dumps byte-identical */
         }
         /* D213: FPS-only mini DL (top-right), panel closed. D606: the
@@ -3983,6 +4099,11 @@ static Gfx *overlayEmitLocked(void)
         if (dropOn) {
             fgdl = drawText(fgdl, 6, 6, dropText, 0xffd040ff);
         }
+#ifdef GE_ONLINE
+        if (rejoinOn) {
+            fgdl = drawReconnectModal(fgdl);
+        }
+#endif
         gDPPipeSync(fgdl++);
         gSPEndDisplayList(fgdl++);
         return s_buf;
@@ -4342,6 +4463,7 @@ int optionsRowIsShown(int i)
  * resolution, VSync, anti-aliasing, volumes and sensitivities carry no tip). */
 static const struct { const char *key, *help; } kRowHelp[] = {
     { "__DisplayMode", "Modern, original or custom graphics presets." },
+    { "Video.Display", "Choose which monitor the game opens and runs on." },
     { "Video.FpsCap", "Auto matches your display. Above 60 adds blended in-between frames. The game still runs at 60." },   /* D578 */
     { "Video.AspectMode", "Fill window fits the picture to the whole window." },   /* D560: shown only while Fill window is selected (optionsRowHelp) */
     { "Video.CrosshairHide", "When off, the crosshair stays hidden, even with Sight on screen." },

@@ -15,9 +15,12 @@
 #   sudo apt install cmake libsdl2-dev zlib1g-dev libgl1-mesa-dev
 # Example (macOS):
 #   brew install cmake libsdl2-dev
-# Example (Windows/MSYS2):
+# Example (Windows/MSYS2 x86_64):
 #   pacman -S mingw-w64-x86_64-toolchain mingw-w64-x86_64-SDL2 \
 #             mingw-w64-x86_64-zlib mingw-w64-x86_64-cmake
+# Example (Windows/MSYS2 ARM64, CLANGARM64 shell):
+#   pacman -S mingw-w64-clang-aarch64-toolchain mingw-w64-clang-aarch64-SDL2 \
+#             mingw-w64-clang-aarch64-zlib mingw-w64-clang-aarch64-cmake
 #
 set -euo pipefail
 
@@ -47,16 +50,19 @@ BUILD_DIR="${BUILD_DIR:-build-pc}"
 # cmake in a Python Scripts dir can shadow the MSYS2 one. GE_MSYS2_ROOT
 # (e.g. C:\msys64) overrides the search.
 _ge_find_mingw_bin() {
-    local c root
+    local c root sub
     root="${GE_MSYS2_ROOT:-}"
     [ -n "${root}" ] && root="$(cygpath -u "${root}" 2>/dev/null || echo "${root}")"
+    sub="mingw64"
+    [ "${MSYSTEM:-}" = "CLANGARM64" ] && sub="clangarm64"
     for c in \
-        ${root:+"${root}/mingw64/bin"} \
-        "$(dirname "$(command -v gcc 2>/dev/null || echo /nonexistent/gcc)")" \
+        ${MINGW_PREFIX:+"${MINGW_PREFIX}/bin"} \
+        ${root:+"${root}/${sub}/bin"} \
+        "$(dirname "$(command -v gcc 2>/dev/null || command -v clang 2>/dev/null || echo /nonexistent/gcc)")" \
         "$(dirname "$(command -v cmake 2>/dev/null || echo /nonexistent/cmake)")" \
-        "/mingw64/bin" \
-        "/c/msys64/mingw64/bin"; do
-        if [ -f "${c}/cmake.exe" ] && [ -f "${c}/gcc.exe" ] && [ -f "${c}/../../usr/bin/msys-2.0.dll" ]; then
+        "/${sub}/bin" \
+        "/c/msys64/${sub}/bin"; do
+        if [ -f "${c}/cmake.exe" ] && { [ -f "${c}/gcc.exe" ] || [ -f "${c}/clang.exe" ]; } && [ -f "${c}/../../usr/bin/msys-2.0.dll" ]; then
             (cd "${c}" && pwd)
             return 0
         fi

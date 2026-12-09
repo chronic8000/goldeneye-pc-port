@@ -42,4 +42,10 @@ void xblaLevelTickWater(void);
  * after proplvreset2), the rooms again with the doorways closed to the doors */
 void xblaLevelDoorsReady(void);
 
+/* D1009 / D1248: HD room corners are written times this scale; the room matrix
+ * divides it back out for draw. Bullet / batch AABB reads must divide too
+ * (D1253) or the hit mesh sits vs-times farther from the room origin than the
+ * eye sees — invisible walls and floating impact holes with HD textures on. */
+float portXblaRoomVtxScale(int room);
+
 #endif

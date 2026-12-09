@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define XB_FMT_8    2   /* GPUTEXTUREFORMAT_8: tiled L8 / A8 */
 #define XB_FMT_8888 6
 #define XB_FMT_DXT1 0x12
 #define XB_FMT_DXT3 0x13

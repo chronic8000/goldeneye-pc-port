@@ -125,6 +125,9 @@ int  netClientStart(void);
 int  netClientConnect(const char *host, u16 port,
                       const struct netRomIdentity *id);
 void netClientStop(void);
+/* D1250: drop the current client socket/peer and return to NONE without
+ * tearing ENet down, so the session layer can retry a mid-stage join. */
+void netClientResetForRetry(void);
 
 /* Connectionless presence query to a typed address (port-net's PDQM shape,
  * our magic). The answer is recorded and observable via

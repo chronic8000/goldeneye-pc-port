@@ -5347,8 +5347,15 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx, bo
      * the framebuffer (it only feeds alpha-compare / coverage). Blend in GL
      * only in the cases the hardware would, else an RM with the XLU-style
      * blender inputs but no FORCE_BL and combiner alpha 0 (GF64 room walls)
-     * comes out fully transparent. Alpha stays in the shader for discards. */
-    const bool do_blend = use_alpha && (rdp.other_mode_l & (FORCE_BL | CVG_X_ALPHA)) != 0;
+     * comes out fully transparent. Alpha stays in the shader for discards.
+     * D1244 / upstream #183: CVG_X_ALPHA without FORCE_BL is coverage, not
+     * blending — the RDP folds alpha into pixel coverage and writes the
+     * triangle interior opaque. Blending it made G_RM_AA_ZB_TEX_EDGE2 draws
+     * translucent on partial alpha (exploded crates showed Dam's blue clear
+     * through the lower half). Texedge discard still cuts transparent texels. */
+    const bool cvg_coverage_only =
+        (rdp.other_mode_l & CVG_X_ALPHA) == CVG_X_ALPHA && (rdp.other_mode_l & FORCE_BL) == 0;
+    const bool do_blend = use_alpha && (rdp.other_mode_l & (FORCE_BL | CVG_X_ALPHA)) != 0 && !cvg_coverage_only;
     const bool do_add = do_blend && use_additive;
     if (do_blend != rendering_state.alpha_blend || use_modulate != rendering_state.modulate || do_add != rendering_state.additive) {
         gfx_flush();
@@ -7229,8 +7236,21 @@ static void gfx_run_dl(Gfx* cmd) {
 
     Gfx* dListStart = cmd;
     uint64_t ourHash = -1;
+    /* D1254: a smashed half (D917 race) or a bad G_DL branch can walk forever
+     * and never hit G_ENDDL — the render worker stays IN FRAME and the game
+     * freezes (kernel heartbeat). Cap the walk; nested G_DL shares the budget. */
+    static int s_dlCmdBudget;
+    const int nested = s_dlCmdBudget > 0;
+    if (!nested)
+        s_dlCmdBudget = 2000000;
 
     for (;;) {
+        if (--s_dlCmdBudget < 0) {
+            sysLogPrintf(LOG_ERROR, "gfx_run_dl: runaway display list (no G_ENDDL in 2M commands); aborting frame");
+            if (!nested)
+                s_dlCmdBudget = 0;
+            return;
+        }
         uint32_t opcode = cmd->words.w0 >> 24;
         // gfx_print_cmd(cmd);
         switch (opcode) {
@@ -7314,6 +7334,8 @@ static void gfx_run_dl(Gfx* cmd) {
                 break;
             }
             case (uint8_t)G_ENDDL:
+                if (!nested)
+                    s_dlCmdBudget = 0;
                 return;
             case (uint8_t)G_SETGEOMETRYMODE:
                 gfx_sp_geometry_mode(0, cmd->words.w1);

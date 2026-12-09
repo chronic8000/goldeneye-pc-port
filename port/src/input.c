@@ -98,6 +98,7 @@
 extern s32 g_ClockTimer;
 extern s32 lvlGetControlsLockedFlag(void); /* same gate as bondviewProcessInput */
 extern int gameScriptedCameraActive(void);
+extern s32 get_is_ramrom_flag(void); /* attract-demo playback owns the pad (D1244) */
 extern bool bond_interact_object(void); /* chrprop.c: use target, no reload fallback */
 extern s32 g_PlayerIsInTank;            /* bondview.c: tank state (D407) */
 extern s32 g_BondCanEnterTank;          /* bondview.c: tank board gate (D407) */
@@ -315,6 +316,30 @@ static int inputMpSplit(void)
     return current_menu == GE_MENU_RUN_STAGE && getPlayerCount() >= 2;
 }
 
+/* bondconstants.h MENU: MP_CHAR_SELECT=15, HANDICAP=16, CONTROL_STYLE=17, TEAMS=20.
+ * These screens poll joy per player seat; shared MP pages (options/stage) stay
+ * on the single menu cursor and must not shift pads. */
+#define GE_MENU_MP_CHAR_SELECT     15
+#define GE_MENU_MP_HANDICAP        16
+#define GE_MENU_MP_CONTROL_STYLE   17
+#define GE_MENU_MP_TEAMS           20
+
+/* D1247 / ROADMAP: keyboard+one-pad multiplayer needs the same KBM→P1 /
+ * pad→P2 seat shift on the per-player setup screens as in a running match.
+ * Without it both devices drive seat 0 and seat 1 never sees a confirm/B. */
+static int inputMpPerPlayerSetup(void)
+{
+    return current_menu == GE_MENU_MP_CHAR_SELECT
+        || current_menu == GE_MENU_MP_HANDICAP
+        || current_menu == GE_MENU_MP_CONTROL_STYLE
+        || current_menu == GE_MENU_MP_TEAMS;
+}
+
+static int inputMpShiftPads(void)
+{
+    return inputMpSplit() || inputMpPerPlayerSetup();
+}
+
 /* DNEW-mp-1 (issue #99): pad SEATS. pads[] is indexed by seat, not by SDL
  * device index. A seat is taken in connection order (boot: SDL device order)
  * and keyed by the pad's SDL instance id, so a rescan keeps every still-attached
@@ -359,12 +384,14 @@ static int inputMpKbmP1(void)
 /* Pads own P1 (2+ pads, not KbmP1): the keyboard/mouse block is skipped. */
 static int inputMpPadsOwnP1(void)
 {
-    return inputMpSplit() && (mpRoute() & MPR_PADSP1) != 0;
+    /* Same seat-shift window as slotPad: pads own P1 in a match *and* on the
+     * per-player MP setup screens when two-or-more pads are attached. */
+    return inputMpShiftPads() && (mpRoute() & MPR_PADSP1) != 0;
 }
 static SDL_GameController *slotPad(int idx)
 {
     if (idx < 0 || idx >= MAX_PADS) return NULL;
-    if (inputMpSplit() && inputMpKbmP1()) return idx == 0 ? NULL : pads[idx - 1];
+    if (inputMpShiftPads() && inputMpKbmP1()) return idx == 0 ? NULL : pads[idx - 1];
     return pads[idx];
 }
 
@@ -797,7 +824,7 @@ static int padSeatForSlot(int idx)
 {
     if (idx < 0) idx = 0;
     if (idx >= MAX_PADS) idx = MAX_PADS - 1;
-    if (inputMpSplit() && inputMpKbmP1() && idx > 0) return idx - 1;
+    if (inputMpShiftPads() && inputMpKbmP1() && idx > 0) return idx - 1;
     return idx;
 }
 
@@ -1173,6 +1200,13 @@ static double mouseDY = 0.0;
 #define WHEEL_FWD_POLLS 2
 static int wheelFwd  = 0;
 static int wheelBack = 0;
+/* While ADS with a DISABLE_CROUCH weapon (sniper / camera), the mouse wheel
+ * drives scope zoom (C-up / C-down) instead of weapon cycling. Modern binds
+ * leave CUp/CDown unbound, and aim-mode mouse look deliberately emits no
+ * C-buttons (D118c), so without this the scope has no PC zoom control. */
+#define WHEEL_ZOOM_POLLS 2
+static int wheelZoomIn  = 0;
+static int wheelZoomOut = 0;
 
 /* Item 1 (D165) — front-end pointer P-controller state. */
 static int    hipfirePitchSpeed = 100; /* D166: hipfire pitch pulse rate, percent */
@@ -2352,8 +2386,9 @@ static int actHeld(const Uint8 *ks, int act)
      * so it still stays a UI control. */
     int inStage = (current_menu == GE_MENU_RUN_STAGE ||
                    current_menu == GE_MENU_INVALID);
+    /* D1244: mouse buttons on ContData REGULAR cancel attract demos. */
     Uint32 mb = mouseEnabled && mouseGrabbed && inStage &&
-                !optionsOverlayIsOpen()
+                !optionsOverlayIsOpen() && !get_is_ramrom_flag()
               ? SDL_GetMouseState(NULL, NULL) : 0;
     for (int k = 0; k < BIND_MAX_KEYS; k++) {
         int code = g_bind[act][k];
@@ -2478,6 +2513,15 @@ static unsigned inputComputePadSlot(int idx, signed char *stick_x, signed char *
      * is open; pad 0 below still hosts the overlay tick. */
     if (idx != 0 && optionsOverlayIsOpen() && idx == inputOverlayOwnerPad()) {
         padActPrev[idx] = pads[idx] ? padActHeld(&padTabGet()->seat[padSeatForSlot(idx)], padReadRaw(pads[idx])) : 0;
+        if (stick_x) *stick_x = 0;
+        if (stick_y) *stick_y = 0;
+        return 0;
+    }
+
+    /* D1250: while a mid-stage reconnect is in progress, seat 0 stays neutral
+     * so the local player cannot keep moving during the soft-rejoin pause. */
+    if (idx == 0 && netplayRejoinActive()) {
+        padActPrev[0] = pads[0] ? padActHeld(&padTabGet()->seat[0], padReadRaw(pads[0])) : 0;
         if (stick_x) *stick_x = 0;
         if (stick_y) *stick_y = 0;
         return 0;
@@ -2687,7 +2731,15 @@ static unsigned inputComputePadSlot(int idx, signed char *stick_x, signed char *
             button |= GE_CONT_R;
         if (actHeld(ks, IA_ACTION))
             button |= GE_CONT_A;
-        if (wheelFwd > 0) {             /* wheel up: fresh A edge = cycle forward */
+        /* Scope zoom pulses (sniper/camera ADS) — before weapon-cycle so a
+         * leftover cycle arm cannot steal the notch after ADS ends. */
+        if (wheelZoomIn > 0) {
+            button |= GE_CONT_E;   /* U_CBUTTONS → zoom in */
+            wheelZoomIn--;
+        } else if (wheelZoomOut > 0) {
+            button |= GE_CONT_D;   /* D_CBUTTONS → zoom out */
+            wheelZoomOut--;
+        } else if (wheelFwd > 0) {             /* wheel up: fresh A edge = cycle forward */
             button |= GE_CONT_A;
             wheelFwd--;
         } else if (wheelBack > 0) {     /* wheel down: A+Z together, not staggered.
@@ -2796,6 +2848,15 @@ static unsigned inputComputePadSlot(int idx, signed char *stick_x, signed char *
          * "look down" convention: mouse-down looks down by default; GE's
          * native pitch is inverted so hipfire down = C-up (GE_CONT_E) and
          * aim-mode down = +stick_y. MouseInvertY flips both. */
+        /* D1244: attract demos own ContData PLAYBACK; any mouse→button/stick
+         * written into ContData REGULAR is still sampled by
+         * ramrom_replay_handler's cancel check (any button → fade to title),
+         * and direct look bypasses the pad entirely. Drop mouse this poll. */
+        if (get_is_ramrom_flag()) {
+            mouseDX = mouseDY = 0.0;
+            mouseSmDX = mouseSmDY = 0.0;
+            mb = 0;
+        }
         if (mouseEnabled) {
             double invert = mouseInvertY ? -1.0 : 1.0;
 
@@ -3614,11 +3675,28 @@ void inputSuspendForOverlay(void)
 
 void inputPostWheel(int notches)
 {
-    /* D223: keep the direction. v0.2.1: swapped per user request -- up now
-     * cycles to the PREVIOUS weapon, down to the NEXT one (PC convention
-     * "scroll down = advance list"). A burst of same-direction notches just
-     * re-arms the same pulse; a direction change mid-sequence restarts it
-     * (last wins). */
+    /* Sniper/camera ADS: wheel zooms (bondview2.c maps U/D_CBUTTONS to
+     * zoomIn/OutFovPersec when DISABLE_CROUCH is set). Otherwise D223 weapon
+     * cycle. v0.2.1: wheel-up = previous weapon, wheel-down = next. */
+    struct player *p = slotPlayer();
+    int scopeZoom = 0;
+    if (p != NULL && p->insightaimmode && !p->bonddead && p->outside_watch_menu &&
+        !p->pause_state && current_menu == GE_MENU_RUN_STAGE) {
+        scopeZoom = bondwalkItemCheckBitflags(p->hands[GUNRIGHT].weaponnum,
+                                              WEAPONSTATBITFLAG_DISABLE_CROUCH);
+    }
+    if (scopeZoom) {
+        wheelFwd = wheelBack = 0;
+        if (notches > 0) {
+            wheelZoomIn = WHEEL_ZOOM_POLLS;
+            wheelZoomOut = 0;
+        } else if (notches < 0) {
+            wheelZoomOut = WHEEL_ZOOM_POLLS;
+            wheelZoomIn = 0;
+        }
+        return;
+    }
+    wheelZoomIn = wheelZoomOut = 0;
     if (notches > 0)      { wheelBack = 2;              wheelFwd = 0; }
     else if (notches < 0) { wheelFwd = WHEEL_FWD_POLLS; wheelBack = 0; }
 }
@@ -4003,6 +4081,12 @@ static int hipDirectCompute(double dxPx, double dyLook)
      * formerly d243mCutsceneActive -- renamed since this isn't D243-specific). */
     if (gameScriptedCameraActive())
         return 0;
+    /* D1244: title attract demos are MENU_RUN_STAGE with a live first-person
+     * camera (not scripted), so the gate above does not catch them. Direct
+     * mouse look was pitching the gun into the floor and desyncing the
+     * recorded pad stream until ramromFadeToTitle (~one second of Dam). */
+    if (get_is_ramrom_flag())
+        return 0;
 
     f32 fov = slotFovY();
     f32 scale = (fov > 0.0f) ? fov / GEPD_BASE_FOV : 1.0f;
@@ -4055,6 +4139,8 @@ static int padDirectCompute(int dx, int dy)
     if (p->bonddead || !p->outside_watch_menu || p->pause_state != 0)
         return 0;
     if (gameScriptedCameraActive())
+        return 0;
+    if (get_is_ramrom_flag())
         return 0;
 
     if (dx == 0 && dy == 0)
@@ -4397,6 +4483,8 @@ static int gyroApply(double yawDeg, double pitchDeg, int stickActive)
     if (p == NULL || p->bonddead || !p->outside_watch_menu || p->pause_state != 0)
         return 0;
     if (gameScriptedCameraActive() || lvlGetControlsLockedFlag())
+        return 0;
+    if (get_is_ramrom_flag())
         return 0;
     if (g_PlayerIsInTank == 1)
         return 0;   /* the hull/turret turn from stick deflection only (D407) */

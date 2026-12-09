@@ -609,7 +609,7 @@ D631,FIXED,HD-pack picture join:,BUILT 2026-10-10 (feat/texpack-perf):
 D634,OPEN,Title-screen attract demo plays 2-3x too fast:,"FIX BUILT 2026-10-10, re-applied onto main 2026-10-18 (Rule 2 approved, D155 class); maintainer check vs 1964 owed"
 D635,?,The HD pack's font art IS keyed by the original glyph fingerprint:,MEASURED 2026-10-10 (offline; local-model probe + correction).
 D950,FIXED,XBLA texture importer marked experimental:,FIXED 2026-10-13 (fix/v070-xbla-experimental); headless-verified both paths
-D1115,OPEN,"Co-op: blowing the Facility gas tanks crashed the co-op client - client FATAL 0xc0000005 in sub_GAME_7F04B478+0x14 (Model.obj == NULL -> null ModelFileHeader),…",OPEN P1 2026-10-23 (maintainer playtest; diagnosed with crash PC + disasm + NETOBJ transition counts; no patch landed yet)
+D1115,FIXED,"Co-op: blowing the Facility gas tanks crashed the co-op client - client FATAL 0xc0000005 in sub_GAME_7F04B478+0x14 (Model.obj == NULL -> null ModelFileHeader),…",FIXED in code 2026-12-08 (netobj.c model->obj guard before objDeform); by-eye owed
 D1116,OPEN,Co-op: an orphaned host loses the co-op gates mid-stage and hangs in the retail music-state trap - host froze at set_missionstate+0x14008f680 = the while(1) tr…,"OPEN P1 2026-10-23 (diagnosed from the thread dump + disasm + the drop path; fix options written, no patch landed)"
 D1117,OPEN,Co-op: an orphaned host falls back to split-screen - the co-op stage is the 2P layout masked per machine by netplayHideSeatView() (netplay.c:3094 -> lv.c:1009)…,OPEN P2 2026-10-23 (by-eye symptom + code reading; pairs with D1116's gate latch)
 D1118,OPEN,Co-op: a thrown mine never flies on the thrower's own screen when the thrower is the client - D1072 H5 forces isSimOwner = FALSE for every object on the co-op…,OPEN P1 2026-10-23 (mechanism named; fix needs a Rule-2 decision + measurement)
@@ -735,7 +735,19 @@ D1238,FIXED,"arm64 macOS PAL/JP builds crashed (SIGSEGV, raw 0x70… pointer) in
 D1239,FIXED,Deck judder: a log file write blocked the render thread for up to ~35 ms in ext4's journal (perf context-switch trace:,FIXED 2026-11-27 (port only:
 D1240,FIXED,Three gate-harness defects found while gating fix/deck-pacing-spin:,FIXED 2026-11-27 (tooling:
 D1241,?,Nine docs/ROADMAP.md delimiter rows were written with an empty last cell:,Phase 2 replaced the Phase-1 demo loop with the real mainproc() on real OS
-D1242,?,Guide/front-page media pass:,"threads, compiled GE's real src/sched.c, and brought in PD's fast3d software"
+D1242,FIXED,Guide/front-page media pass:,FIXED 2026-11-28 (docs + media + tooling)
+D1243,FIXED,XBLA attract/barrel chroma green drawn opaque on intro/SELECT FILE,FIXED 2026-12-08 (port only:
+D1244,FIXED,Title attract demo: mouse look pitched gun into floor then cancelled playback,FIXED 2026-12-08 (port only:
+D1245,FIXED,SELECT FILE HD barrel solid black after chroma key (N64 uses grey gradient under I8),FIXED 2026-12-08 (port only:
+D1246,FIXED,Monitor option sometimes showed the wrong display as selected (cfg vs live SDL display),FIXED 2026-12-08 (port only:
+D1247,FIXED,MP character select: cannot go back after both lock in; KBM+one-pad seat shift missing on setup screens,FIXED 2026-12-08 (port:
+D1248,FIXED,XBLA HD: explosions / scorches / impacts / glass float in the sky near the prop (room-matrix vtx scale vs N64-unit verts),FIXED in code 2026-12-08 (#ifdef PORT; by-eye owed):
+D1249,FIXED,Co-op client: session drop mid-stage → FATAL 0xc0000005 in chrlvTickAttack (null act_attack.animfloats); host sees broken split bottom,FIXED in code 2026-12-08 (GE_ONLINE / netchr.c + netplay.c); by-eye owed
+D1250,FIXED,Co-op mid-stage soft reconnect:,FIXED in code 2026-12-08 (GE_ONLINE reconnect + freeze/modal UI); by-eye owed
+D1251,FIXED,Reconnect modal solid colour blocks instead of text; co-op campaign respawn on unwalkable prop pads,FIXED in code 2026-12-08 (optionsoverlay Bank Gothic + startpad-prefer respawn); by-eye owed
+D1252,FIXED,Co-op client guards appear unarmed (held bits never create weapon props); NETSNAP fire=0,FIXED in code 2026-12-08 (netchr KF7 stand-in until wire carries ITEM id); by-eye owed
+D1253,FIXED,XBLA HD on: invisible walls / floating bullet holes (bg hit used HD verts without /vs),FIXED in code 2026-12-08 (#ifdef PORT bgBuildRoomVtxBounds + bgTestRayIntersectionInRoom); by-eye owed
+D1254,FIXED,Bunker HD load hard-freezes (~1.8 s in): kernel heartbeat + render STILL IN FRAME,FIXED in code 2026-12-09 (#ifdef PORT: D917 gfx-half guard + runaway DL abort + Adreno refuses exclusive FS); by-eye owed
 D607,OPEN,Address model unified into one header:,DONE 2026-10-07 (macos branch; Windows identity gate:
 D608,FIXED,D34 ANIM_DATA_x re-basing guard in assets/animationtable_data.h was __x86_64__-only:,"FIXED 2026-10-07 (macos branch; mechanical guard widening, arm64 link clean)"
 D609,FIXED,macOS arm64 SIGKILL at exec:,"FIXED 2026-10-07 (macos branch; probe-confirmed; arm64 keeps the 4 GiB pagezero, floor 11.0)"

@@ -5251,6 +5251,15 @@ void interface_menu0F_mpcharsel(void)
 
     if (ready_players == numplayers)
     {
+#ifdef PORT
+        /* D1247: N64 advances the instant every seat's zoom hits 0xb, so B
+         * cannot undo a lock-in once both players are ready. Wait for Start
+         * (already a confirm on this screen) so Escape/B can still deselect. */
+        if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON) == 0)
+        {
+            return;
+        }
+#endif
         frontChangeMenu(MENU_MP_OPTIONS, 0);
     }
 }

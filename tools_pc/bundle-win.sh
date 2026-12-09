@@ -34,20 +34,34 @@ else
   [ -n "$VERSION" ] || VERSION="0.0.0-dev"
 fi
 VERSION="${VERSION#v}"                                  # strip a leading "v"
-NAME="goldeneye-pc-port-${VERSION}-win64"
+# Prefer the real build output; a local build-pc/ can also hold renamed A/B or
+# probe copies (ge007.abpad.exe, ...) that sort first (CI's fresh tree has one).
+EXE=""
+for cand in build-pc/ge007.x86_64.exe build-pc/ge007.aarch64.exe build-pc/ge007*.exe; do
+  if [ -f "$cand" ]; then EXE="$cand"; break; fi
+done
+[ -n "$EXE" ] || { echo "error: no build-pc/ge007*.exe found — run ./build-pc.sh first" >&2; exit 1; }
+
+case "$EXE" in
+  *.aarch64.exe)
+    EXE_ARCH="aarch64"
+    WIN_ARCH_TAG="win-arm64"
+    WIN_PLATFORM_LABEL="Windows ARM64"
+    MINGW="${MINGW_PREFIX:-/clangarm64}"
+    ;;
+  *)
+    EXE_ARCH="x86_64"
+    WIN_ARCH_TAG="win64"
+    WIN_PLATFORM_LABEL="Windows x86-64"
+    MINGW="${MINGW_PREFIX:-/mingw64}"
+    ;;
+esac
+
+NAME="goldeneye-pc-port-${VERSION}-${WIN_ARCH_TAG}"
 case "$NAME" in
   */*) echo "error: refusing a nested bundle name ($NAME) — pass the version explicitly" >&2; exit 1 ;;
 esac
 OUT="dist/${NAME}"
-MINGW="${MINGW_PREFIX:-/mingw64}"
-
-# Prefer the real build output; a local build-pc/ can also hold renamed A/B or
-# probe copies (ge007.abpad.exe, ...) that sort first (CI's fresh tree has one).
-EXE=""
-for cand in build-pc/ge007.x86_64.exe build-pc/ge007*.exe; do
-  if [ -f "$cand" ]; then EXE="$cand"; break; fi
-done
-[ -n "$EXE" ] || { echo "error: no build-pc/ge007*.exe found — run ./build-pc.sh first" >&2; exit 1; }
 
 echo "==> Bundling $EXE  ->  $NAME"
 rm -rf "$OUT"
@@ -88,10 +102,10 @@ echo "    primary engine stamp: ${PRIMARY_STAMP:-<none reported>}$([ "$STAMP_MAT
 SIBLING_EXES=()
 SIB_BAD=0
 for reg in pal jpn; do
-  cands=("build-pc/ge007.$reg.x86_64.exe" "build-pc-$reg/ge007.$reg.x86_64.exe")
+  cands=("build-pc/ge007.$reg.$EXE_ARCH.exe" "build-pc-$reg/ge007.$reg.$EXE_ARCH.exe")
   have=0; for c in "${cands[@]}"; do [ -f "$c" ] && have=1; done
   if [ "$have" = 0 ]; then
-    echo "    . ge007.$reg.x86_64.exe not built — skipped (run ./build-pc.sh $reg-final to include it)"
+    echo "    . ge007.$reg.$EXE_ARCH.exe not built — skipped (run ./build-pc.sh $reg-final to include it)"
     continue
   fi
   best=""; best_stamp=""; best_age=-1
@@ -108,7 +122,7 @@ for reg in pal jpn; do
     echo "    + $(basename "$best") (region re-exec, from $(dirname "$best"), stamp ${best_stamp:-<none>})"
   else
     SIB_BAD=$((SIB_BAD+1))
-    echo "    X ge007.$reg.x86_64.exe: every candidate stamps a DIFFERENT build than the primary (${PRIMARY_STAMP})" >&2
+    echo "    X ge007.$reg.$EXE_ARCH.exe: every candidate stamps a DIFFERENT build than the primary (${PRIMARY_STAMP})" >&2
     for c in "${cands[@]}"; do
       [ -f "$c" ] && echo "        $c stamps $(exe_stamp "$c" || echo '<none>')" >&2
     done
@@ -135,6 +149,8 @@ DLLS=(
   libstdc++-6.dll
   libgcc_s_seh-1.dll
   libssp-0.dll
+  libunwind.dll
+  libc++.dll
 )
 EXEDIR="$(dirname "$EXE")"
 for d in "${DLLS[@]}"; do
@@ -216,7 +232,7 @@ fi
 # --- docs + licenses ---------------------------------------------------
 EXE_NAME="$(basename "$EXE")"
 sed -e "s|@VERSION@|${VERSION}|g" \
-    -e "s|@PLATFORM@|Windows x86-64|g" \
+    -e "s|@PLATFORM@|${WIN_PLATFORM_LABEL}|g" \
     -e "s|@EXE@|${EXE_NAME}|g" \
     -e "s|@DEPS@||g" \
     -e "s|@DECK@||g" \

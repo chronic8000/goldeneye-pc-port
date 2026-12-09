@@ -234,7 +234,8 @@ static uint32_t xbToff(uint32_t x, uint32_t y, uint32_t w, uint32_t lb)
  * when the source is short). out = wb*hb*bpb. */
 static void xbUntile(const uint8_t *raw, size_t rawlen, int wb, int hb, int bpb, int dx, int dy, uint8_t *out)
 {
-    uint32_t lb = bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
+    /* lb = log2(bytes per element); 1-byte L8 needs 0 (was falling through to 4). */
+    uint32_t lb = bpb == 1 ? 0 : bpb == 2 ? 1 : bpb == 4 ? 2 : bpb == 8 ? 3 : 4;
     int x, y;
     for (y = 0; y < hb; y++)
         for (x = 0; x < wb; x++) {
@@ -326,7 +327,20 @@ uint8_t *xbtexDecode(const uint8_t *gpu, size_t glen, int fmt, int w, int h, int
         else
             dx = step;
     }
-    if (fmt == XB_FMT_8888) {
+    if (fmt == XB_FMT_8) {
+        /* Tiled 8-bit luminance/alpha → RGBA (L,L,L,L). Used by titleblood. */
+        t = (uint8_t *)malloc((size_t)w * h);
+        if (!t)
+            goto fail;
+        xbUntile(raw, glen, w, h, 1, dx, dy, t);
+        for (i = 0; i < (size_t)w * h; i++) {
+            uint8_t v = t[i];
+            rgba[i * 4 + 0] = v;
+            rgba[i * 4 + 1] = v;
+            rgba[i * 4 + 2] = v;
+            rgba[i * 4 + 3] = v;
+        }
+    } else if (fmt == XB_FMT_8888) {
         t = (uint8_t *)malloc((size_t)w * h * 4);
         if (!t)
             goto fail;

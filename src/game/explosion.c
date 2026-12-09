@@ -1,5 +1,7 @@
 #ifdef PORT
 #include "porttick.h" /* D486 */
+#include "system.h"
+#include <stdlib.h>
 #endif
 #include <ultra64.h>
 #if defined(PORT)
@@ -917,6 +919,31 @@ Gfx *explosionRenderPropExplosion(PropRecord *prop, Gfx *gdl, s32 withalpha)
     temp_s5 = prop->explosion;
     temp_s6 = getRoomPositionByIndex((s32) temp_s1);
 
+#ifdef PORT
+    /* GE_D172: entry probe — even the opaque (withalpha=0) early-out proves
+     * the prop reached the render list. */
+    {
+        static int s_d172exp = -1;
+        static int s_d172expLogs = 0;
+        if (s_d172exp < 0) s_d172exp = getenv("GE_D172") != NULL;
+        if (s_d172exp && s_d172expLogs < 12) {
+            int alive = 0;
+            uintptr_t fireW1 = 0;
+            for (i = 0; i < EXPLOSION_PARTS_LEN; i++) {
+                if (temp_s5->parts[i].frame > 0) alive++;
+            }
+            if (g_ExplosionDisplayLists[0] != NULL) {
+                fireW1 = (uintptr_t)g_ExplosionDisplayLists[0][12].words.w1;
+            }
+            sysLogPrintf(LOG_NOTE,
+                "D172: explosionRender enter withalpha=%d type=%d age=%d aliveParts=%d room=%d flags=0x%x fireSETTIMG=0x%llx",
+                (int)withalpha, (int)temp_s5->explosion_type, (int)temp_s5->age, alive,
+                (int)temp_s1, (unsigned)prop->flags, (unsigned long long)fireW1);
+            s_d172expLogs++;
+        }
+    }
+#endif
+
     if (withalpha == 0)
     {
         return gdl;
@@ -935,7 +962,11 @@ Gfx *explosionRenderPropExplosion(PropRecord *prop, Gfx *gdl, s32 withalpha)
         gSPClearGeometryMode(gdl++, G_CULL_BOTH | G_FOG);
         gSPMatrix(gdl++, osVirtualToPhysical((void*)get_BONDdata_field_10E0()), (G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
 
+#ifdef PORT
+        gdl = applyRoomMatrixToDisplayListN64Verts(gdl, temp_s1); /* D1248 */
+#else
         gdl = applyRoomMatrixToDisplayList(gdl, temp_s1);
+#endif
 
         gSPSegment(gdl++, SPSEGMENT_GETITLE, osVirtualToPhysical(pGlobalimagetable));
 
@@ -1563,7 +1594,11 @@ Gfx *explosionRenderPropSmoke(PropRecord *arg0, Gfx *gdl, s32 withalpha)
 
     gSPMatrix(gdl++, osVirtualToPhysical((void*)get_BONDdata_field_10E0()), G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION);
 
+#ifdef PORT
+    gdl = applyRoomMatrixToDisplayListN64Verts(gdl, temp_s1); /* D1248 */
+#else
     gdl = applyRoomMatrixToDisplayList(gdl, temp_s1);
+#endif
 
     gSPMatrix(gdl++, osVirtualToPhysical((void*)&dword_CODE_bss_8007A100), G_MTX_NOPUSH | G_MTX_MUL | G_MTX_MODELVIEW);
 
@@ -1956,7 +1991,11 @@ Gfx *explosionRenderScorchBuffer(Gfx *arg0)
                 if (phi_s3 != g_ScorchBuffer[i].roomid)
                 {
                     phi_s3 = g_ScorchBuffer[i].roomid;
+#ifdef PORT
+                    arg0 = applyRoomMatrixToDisplayListN64Verts(arg0, g_ScorchBuffer[i].roomid); /* D1248 */
+#else
                     arg0 = applyRoomMatrixToDisplayList(arg0, g_ScorchBuffer[i].roomid);
+#endif
                 }
 
                 /**
@@ -2335,7 +2374,11 @@ Gfx *explosionRenderBulletImpactOnProp(Gfx *gdl, PropRecord *arg1, s32 arg2)
                             if (var_s5 != g_BulletImpactBuffer[i].room)
                             {
                                 var_s5 = g_BulletImpactBuffer[i].room;
+#ifdef PORT
+                                gdl = applyRoomMatrixToDisplayListN64Verts(gdl, g_BulletImpactBuffer[i].room); /* D1248 */
+#else
                                 gdl = applyRoomMatrixToDisplayList(gdl, g_BulletImpactBuffer[i].room);
+#endif
                             }
                         }
 

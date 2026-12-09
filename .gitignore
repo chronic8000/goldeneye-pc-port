@@ -80,6 +80,16 @@ docs/dev/notes/
 build-pc/
 tools_pc/*.exe
 data/
+# XBLA HD dump (Bean CAFF tree) and local run/staging dir — never in git
+added-content/
+deps/
+*.xex
+# session junk at repo root
+0x20000
+/_inspect_lib.png
+/dam_*.png
+/intro_*.png
+/scratch_lib_*.png
 # release bundles built by tools_pc/bundle-win.sh (repo root only; the
 # packaging template lives in tools_pc/dist/ and IS tracked)
 /dist/

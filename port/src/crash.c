@@ -42,8 +42,8 @@
 #include <inttypes.h>
 #include <excpt.h>
 
-/* D38: MinGW's <windows.h> does not declare this; add it (NT4+ API). */
-extern int GetCurrentThreadStackLimits(PVOID *lpLowAddress, PVOID *lpHighAddress);
+/* GetCurrentThreadStackLimits comes from <processthreadsapi.h> (VOID WINAPI
+ * (PULONG_PTR, PULONG_PTR)). Older MinGW lacked it; current clangarm64 has it. */
 
 static LPTOP_LEVEL_EXCEPTION_FILTER prevExFilter;
 
@@ -97,11 +97,43 @@ static void crashStackTraceRaw(char *msg, PEXCEPTION_POINTERS exinfo)
               (unsigned long)context.MxCsr,
               (unsigned)(context.FloatSave.ControlWord & 0xffff),
               (unsigned)(context.FloatSave.StatusWord & 0xffff));
-    PVOID low = NULL, high = NULL;
-    if (GetCurrentThreadStackLimits(&low, &high)) {
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    if (low || high) {
         CRASH_MSG("thread stack: %p..%p  Rsp=%p  used=%llu bytes\n",
                   low, high, (void *)context.Rsp,
                   (unsigned long long)((uintptr_t)high - (uintptr_t)context.Rsp));
+    }
+#elif defined(PLATFORM_ARM)
+    CRASH_MSG("PC: %p (Pc=%p Sp=%p Fp=%p Lr=%p)\n",
+              exinfo->ExceptionRecord->ExceptionAddress,
+              (void *)(uintptr_t)context.Pc, (void *)(uintptr_t)context.Sp,
+              (void *)(uintptr_t)context.Fp, (void *)(uintptr_t)context.Lr);
+    CRASH_MSG("REGS: X0=%p X1=%p X2=%p X3=%p X4=%p X5=%p X6=%p X7=%p\n",
+              (void *)(uintptr_t)context.X0, (void *)(uintptr_t)context.X1,
+              (void *)(uintptr_t)context.X2, (void *)(uintptr_t)context.X3,
+              (void *)(uintptr_t)context.X4, (void *)(uintptr_t)context.X5,
+              (void *)(uintptr_t)context.X6, (void *)(uintptr_t)context.X7);
+    if (exinfo->ExceptionRecord->NumberParameters > 1) {
+        CRASH_MSG("FAULT ADDR: %p\n",
+                  (void *)exinfo->ExceptionRecord->ExceptionInformation[1]);
+    }
+    {
+        const uint64_t *sp = (const uint64_t *)(uintptr_t)context.Sp;
+        CRASH_MSG("STACK@SP:");
+        for (int i = 0; i < 16; i++) {
+            char cell[24];
+            snprintf(cell, sizeof(cell), " %p", (void *)sp[i]);
+            CRASH_MSG("%s", cell);
+        }
+        CRASH_MSG("\n");
+    }
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    if (low || high) {
+        CRASH_MSG("thread stack: %p..%p  Sp=%p  used=%llu bytes\n",
+                  low, high, (void *)(uintptr_t)context.Sp,
+                  (unsigned long long)((uintptr_t)high - (uintptr_t)context.Sp));
     }
 #else
     CRASH_MSG("PC: %p\n", exinfo->ExceptionRecord->ExceptionAddress);
@@ -160,8 +192,9 @@ static void crashStackTraceSym(char *msg, PEXCEPTION_POINTERS exinfo)
     DWORD msglen = 0;
 
 #if defined(PLATFORM_X86_64)
-    PVOID low = NULL, high = NULL;
-    if (!GetCurrentThreadStackLimits(&low, &high)) {
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    if (!low && !high) {
         snprintf(msg, CRASH_MAX_MSG, "\nBACKTRACE: (no stack limits)\n");
         return;
     }
@@ -199,6 +232,50 @@ static void crashStackTraceSym(char *msg, PEXCEPTION_POINTERS exinfo)
             context.Rsp += 8;
         }
         if (context.Rsp < (DWORD64)(uintptr_t)low || context.Rsp > (DWORD64)(uintptr_t)high) break;
+    }
+    if (i == CRASH_MAX_FRAMES) {
+        CRASH_MSG("...\n");
+    }
+#elif defined(PLATFORM_ARM)
+    ULONG_PTR low = 0, high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    if (!low && !high) {
+        snprintf(msg, CRASH_MAX_MSG, "\nBACKTRACE: (no stack limits)\n");
+        return;
+    }
+
+    int i;
+    CRASH_MSG("\nBACKTRACE:\n");
+    for (i = 0; i < CRASH_MAX_FRAMES; ++i) {
+        const uintptr_t pc = (uintptr_t)context.Pc;
+        if (!pc) break;
+
+        const char *modname;
+        uintptr_t prefbase;
+        const uintptr_t modbase = crashModuleInfo(pc, &modname, &prefbase);
+        CRASH_MSG("#%02d: %p", i, (void *)pc);
+        if (modbase) {
+            CRASH_MSG("  [%p]+%llx %s va=0x%llx", (void *)modbase,
+                      (unsigned long long)(pc - modbase), modname,
+                      (unsigned long long)(prefbase + (pc - modbase)));
+        }
+        CRASH_MSG("%s\n", i == 0 ? "  (crash PC)" : "");
+
+        if (context.Sp < (DWORD64)(uintptr_t)low || context.Sp >= (DWORD64)(uintptr_t)high) break;
+
+        DWORD64 imgbase = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(context.Pc, &imgbase, NULL);
+        if (fn) {
+            PVOID handlerdata = NULL;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imgbase, context.Pc, fn, &context,
+                             &handlerdata, &establisher, NULL);
+        } else {
+            /* Leaf function (no unwind info): return address is in LR. */
+            if (context.Pc == context.Lr) break;
+            context.Pc = context.Lr;
+        }
+        if (context.Sp < (DWORD64)(uintptr_t)low || context.Sp > (DWORD64)(uintptr_t)high) break;
     }
     if (i == CRASH_MAX_FRAMES) {
         CRASH_MSG("...\n");
@@ -274,14 +351,20 @@ void crashDumpThreads(const unsigned long *tids, const char **names, int count)
         if (susps != (DWORD)-1 && GetThreadContext(hth, &ctx)) {
             sysLogPrintf(LOG_ERROR, "  [thread %lu '%s']", te.th32ThreadID, label);
 
-#if defined(PLATFORM_X86_64)
+#if defined(PLATFORM_X86_64) || defined(PLATFORM_ARM)
             STACKFRAME64 sf;
             memset(&sf, 0, sizeof(sf));
+#if defined(PLATFORM_ARM)
+            sf.AddrPC.Offset = ctx.Pc;
+            sf.AddrFrame.Offset = ctx.Fp;
+            sf.AddrStack.Offset = ctx.Sp;
+#else
             sf.AddrPC.Offset = ctx.Rip;
-            sf.AddrPC.Mode = AddrModeFlat;
             sf.AddrFrame.Offset = ctx.Rbp;
-            sf.AddrFrame.Mode = AddrModeFlat;
             sf.AddrStack.Offset = ctx.Rsp;
+#endif
+            sf.AddrPC.Mode = AddrModeFlat;
+            sf.AddrFrame.Mode = AddrModeFlat;
             sf.AddrStack.Mode = AddrModeFlat;
 
             char symbuf[sizeof(SYMBOL_INFO) + CRASH_MAX_SYM * sizeof(TCHAR)];
@@ -291,7 +374,12 @@ void crashDumpThreads(const unsigned long *tids, const char **names, int count)
             DWORD64 disp64 = 0;
 
             for (int i = 0; i < 8; ++i) {
-                if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, hth, &sf, &ctx, NULL,
+#if defined(PLATFORM_ARM)
+                DWORD machine = IMAGE_FILE_MACHINE_ARM64;
+#else
+                DWORD machine = IMAGE_FILE_MACHINE_AMD64;
+#endif
+                if (!StackWalk64(machine, process, hth, &sf, &ctx, NULL,
                                  SymFunctionTableAccess64, SymGetModuleBase64, NULL))
                     break;
                 if (sym->SizeOfStruct == 0) {

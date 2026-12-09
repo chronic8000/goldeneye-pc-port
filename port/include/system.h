@@ -65,6 +65,10 @@ const char *sysResolvePath(const char *path);
 /* Return the directory containing the executable. */
 const char *sysGetExeDir(void);
 
+/* Write "<exeDir>/<rel>" into out (portable child of the binary). Falls back
+ * to plain "<rel>" when the exe dir is unknown. Always NUL-terminates. */
+void sysPathBesideExe(char *out, size_t outsz, const char *rel);
+
 /* --- Command line ------------------------------------------------------- */
 
 /* Store the host argv (call once from main). */

@@ -65,7 +65,6 @@ lists what comes next.
 <li><strong>Mods, texture packs and the Xbox 360 HD layer are experimental</strong>, and the mod format may change.</li>
 <li><strong>macOS is experimental and not notarized.</strong> Run <code>xattr -dr com.apple.quarantine &lt;folder&gt;</code> before the first launch.</li>
 <li><strong>Windows: a game folder whose path contains characters outside plain ASCII</strong> makes the one-time first-launch conversion fail. Unpack into a plain-ASCII path.</li>
-<li><strong>Split-screen with a keyboard and mouse plus a single controller</strong> stops at the multiplayer character select. Use two controllers for split-screen.</li>
 <li><strong>Steam Deck at 90 fps:</strong> frame drops in the Bunker 1 and 2 firefights. Set the frame cap to 60 for those levels.</li>
 <li><strong>Changing the aspect ratio inside a level</strong> can briefly glitch the weapon model. Change it from the front-end options instead.</li>
 <li><strong>Saves from v0.4.0 and earlier</strong> may contain unlocks from <em>All unlocked</em>. Keep a backup of <code>data/ge007.eep</code>.</li>

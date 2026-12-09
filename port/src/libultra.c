@@ -1206,11 +1206,11 @@ static void piServiceDma(s32 direction, u32 srcPA, void *dstVA, u32 size)
             }
 #if defined(PLATFORM_WINDOWS)
             {
-                PVOID tlow = NULL, thigh = NULL;
+                ULONG_PTR tlow = 0, thigh = 0;
                 GetCurrentThreadStackLimits(&tlow, &thigh);
                 sysLogPrintf(LOG_ERROR,
                              "D60 thread stack: %p..%p  dst-in-stack=%d\n",
-                             (void *)tlow, (void *)thigh,
+                             (void *)(uintptr_t)tlow, (void *)(uintptr_t)thigh,
                              ((uintptr_t)dstVA >= (uintptr_t)tlow &&
                               (uintptr_t)dstVA < (uintptr_t)thigh));
             }

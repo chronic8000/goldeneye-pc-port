@@ -24,6 +24,7 @@
 #endif
 
 extern "C" void videoRequestQuit(const char *why);   // port/src/video.c (D344)
+extern "C" void videoRequestFullscreenToggle(void);   // port/src/video.c
 extern "C" void inputRequestRescan(void);   // port/src/input.c (D450)
 extern "C" void portPresentFocusChanged(int gained);   // port/src/libultra.c (D974)
 extern "C" int portOwnsPresentationCadence(void);   // port/src/video.c (D1133)
@@ -461,19 +462,20 @@ static void gfx_sdl_get_dimensions(uint32_t* width, uint32_t* height, int32_t* p
 }
 
 static void gfx_sdl_handle_events(void) {
-#if defined(__APPLE__)
-    /* AppKit requires event polling on the process main thread. The host
-     * loop in videoPumpEvents owns the complete SDL queue, so the scheduler
-     * render thread must not call SDL_PollEvent on macOS. */
+#if defined(__APPLE__) || defined(_WIN32)
+    /* AppKit and Win32 require event polling on the window-creating main thread.
+     * The host loop in videoPumpEvents owns the complete SDL queue, so the
+     * render thread must not call SDL_PollEvent here. */
     return;
 #else
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
             case SDL_KEYDOWN:
-                if (event.key.keysym.sym == SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT)) {
-                    // alt-enter received, switch fullscreen state
-                    set_fullscreen(!fullscreen_state, true);
+                if ((event.key.keysym.sym == SDLK_RETURN || event.key.keysym.sym == SDLK_KP_ENTER) &&
+                    (event.key.keysym.mod & KMOD_ALT) && !event.key.repeat) {
+                    // Defer to the window's creating (host) thread via videoDrainWindowRequests().
+                    videoRequestFullscreenToggle();
                 } else if (event.key.keysym.sym == SDLK_F4 && (event.key.keysym.mod & KMOD_ALT)) {
                     // D145: Alt+F4 quits; bare ESC no longer does (it is the
                     // menu "back" key -- see port/src/video.c / input.c).

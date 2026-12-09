@@ -319,22 +319,22 @@ void netObjClientApply(const NetEnt *e)
 
     /* cosmetic deform: ONCE, on the transition into destroyed. Non-matching
      * (RNG-seeded on both sides) but broken-looking -- the R2/D1076 model.
-     * objDeform reads obj->model; skip it if the object's model is absent. */
+     * D1115: objDeform -> sub_GAME_7F04B478 reads model->obj (ModelFileHeader).
+     * The client's own sim can already have destroyed the same object and
+     * clear_model_obj()'d the slot (model non-NULL, model->obj NULL). The old
+     * `o->model != NULL` guard missed that husk and crashed at +0x14. */
     if ((flags & OBJF_DESTROYED) && !wasDestroyed) {
         u32 lv = (level > 0) ? (u32)level : 1u;
         sysLogPrintf(LOG_NOTE,
             "NETOBJ-CLIENT: obj %u -> destroyed (level %u, maxd %u; objDeform on transition)",
             (unsigned)ord, (unsigned)lv, (unsigned)maxd);
-        if (o->model != NULL) {
+        if (o->model != NULL && o->model->obj != NULL) {
             /* D1164 (lane #2 F2): lv came off the wire bounded only by "> 0". It is
              * objGetDestroyedLevel on the HOST (src/game/propobj.c:468: ((s32)maxdamage >> 2)
              * + 1, maxdamage is an f32), so an honest host already reaches values past the
              * six-wide seed table objDeform indexes (src/bondtypes.h:1690/1695 Seed[6]/seed[6])
              * - at explosiontype AND explosiontype + 3, so the stride reaches well past the
-             * record. This is the call site that crashed the co-op client once before (D1115,
-             * the Facility gas tanks), and the guard that landed there was only the model test.
-             * Clamped to the enum this value is cast to; the deform stays cosmetic and
-             * in-bounds, which is what the mirror is for. */
+             * record. Clamped to the enum this value is cast to; the deform stays cosmetic. */
             if (lv >= (u32)E_EXPLOSIONTYPE_COUNT) {
                 static unsigned s_lvLogged = 0;
                 if (s_lvLogged < 8) {
@@ -348,6 +348,14 @@ void netObjClientApply(const NetEnt *e)
                 lv = (u32)E_EXPLOSIONTYPE_COUNT - 1u;
             }
             objDeform(o, (E_EXPLOSIONTYPE)lv);
+        } else {
+            static unsigned s_huskLogged = 0;
+            if (s_huskLogged < 8) {
+                s_huskLogged++;
+                sysLogPrintf(LOG_WARNING,
+                    "NETOBJ-CLIENT: obj %u destroy transition skipped objDeform -- model slot "
+                    "already free (D1115 husk)", (unsigned)ord);
+            }
         }
     } else if (!(flags & OBJF_DESTROYED) && wasDestroyed) {
         sysLogPrintf(LOG_NOTE,

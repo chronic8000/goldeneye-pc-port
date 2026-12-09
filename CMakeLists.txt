@@ -248,9 +248,29 @@ if(APPLE)
   if(NOT _PORT_MACOS_SDK)
     message(FATAL_ERROR "Cannot locate the macOS SDK; install the Xcode Command Line Tools")
   endif()
-  set(PORT_HOST_STRING_H "${_PORT_MACOS_SDK}/usr/include/string.h")
+  set(_PORT_HOST_INC_DIR "${_PORT_MACOS_SDK}/usr/include")
 else()
-  get_filename_component(PORT_HOST_STRING_H "${_PORT_GCC_DIR}/../include/string.h" ABSOLUTE)
+  get_filename_component(_PORT_HOST_INC_DIR "${_PORT_GCC_DIR}/../include" ABSOLUTE)
+  if(NOT EXISTS "${_PORT_HOST_INC_DIR}/string.h")
+    execute_process(
+      COMMAND "${CMAKE_C_COMPILER}" -dumpmachine
+      OUTPUT_VARIABLE _PORT_DUMPMACHINE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    string(REPLACE "-windows-gnu" "-mingw32" _PORT_MINGW_TRIPLE "${_PORT_DUMPMACHINE}")
+    foreach(_PORT_CAND IN ITEMS
+        "${_PORT_GCC_DIR}/../${_PORT_DUMPMACHINE}/include"
+        "${_PORT_GCC_DIR}/../${_PORT_MINGW_TRIPLE}/include")
+      if(EXISTS "${_PORT_CAND}/string.h")
+        get_filename_component(_PORT_HOST_INC_DIR "${_PORT_CAND}" ABSOLUTE)
+        break()
+      endif()
+    endforeach()
+  endif()
+endif()
+set(PORT_HOST_STRING_H "${_PORT_HOST_INC_DIR}/string.h")
+if(EXISTS "${_PORT_HOST_INC_DIR}/c++/v1/string.h")
+  set(PORT_HOST_STRING_CXX_H "${_PORT_HOST_INC_DIR}/c++/v1/string.h")
+else()
+  set(PORT_HOST_STRING_CXX_H "")
 endif()
 configure_file(
   "${CMAKE_SOURCE_DIR}/port/include/hoststring.h.in"
@@ -260,11 +280,7 @@ configure_file(
 # the include path and shadows the system header; libstdc++'s <thread>/gthr
 # headers in the fast3d C++ TUs need the real <sched.h> (cpu_set_t,
 # sched_yield). Both MinGW and Linux keep <sched.h> at bin/../include.
-if(APPLE)
-  set(PORT_HOST_SCHED_H "${_PORT_MACOS_SDK}/usr/include/sched.h")
-else()
-  get_filename_component(PORT_HOST_SCHED_H "${_PORT_GCC_DIR}/../include/sched.h" ABSOLUTE)
-endif()
+set(PORT_HOST_SCHED_H "${_PORT_HOST_INC_DIR}/sched.h")
 configure_file(
   "${CMAKE_SOURCE_DIR}/port/include/hostsched.h.in"
   "${CMAKE_BINARY_DIR}/port/include/hostsched.h" @ONLY)
@@ -274,14 +290,27 @@ configure_file(
 # one C++ TU (fast3d): MinGW's own sec_api/stdlib_s.h does `#include
 # <stdlib.h>`, which resolves to the N64 header via -I. The shim routes C++
 # TUs to the host header by absolute path (same trick as hoststring.h).
-if(APPLE)
-  set(PORT_HOST_STDLIB_H "${_PORT_MACOS_SDK}/usr/include/stdlib.h")
+set(PORT_HOST_STDLIB_H "${_PORT_HOST_INC_DIR}/stdlib.h")
+if(EXISTS "${_PORT_HOST_INC_DIR}/c++/v1/stdlib.h")
+  set(PORT_HOST_STDLIB_CXX_H "${_PORT_HOST_INC_DIR}/c++/v1/stdlib.h")
 else()
-  get_filename_component(PORT_HOST_STDLIB_H "${_PORT_GCC_DIR}/../include/stdlib.h" ABSOLUTE)
+  set(PORT_HOST_STDLIB_CXX_H "")
 endif()
 configure_file(
   "${CMAKE_SOURCE_DIR}/port/include/hoststdlib.h.in"
   "${CMAKE_BINARY_DIR}/port/include/hoststdlib.h" @ONLY)
+
+# Host <math.h> path for port/shim/math.h (C++ TUs with libc++ need c++/v1/math.h
+# rather than the N64 include/math.h stub).
+set(PORT_HOST_MATH_H "${_PORT_HOST_INC_DIR}/math.h")
+if(EXISTS "${_PORT_HOST_INC_DIR}/c++/v1/math.h")
+  set(PORT_HOST_MATH_CXX_H "${_PORT_HOST_INC_DIR}/c++/v1/math.h")
+else()
+  set(PORT_HOST_MATH_CXX_H "")
+endif()
+configure_file(
+  "${CMAKE_SOURCE_DIR}/port/include/hostmath.h.in"
+  "${CMAKE_BINARY_DIR}/port/include/hostmath.h" @ONLY)
 
 # Host <stddef.h> path for port/shim/stddef.h (same reason as stdlib: the N64
 # stub shadows the host header in C++ TUs, hiding max_align_t from cstddef).
@@ -294,7 +323,12 @@ execute_process(
 if(_PORT_GCC_STDDEF AND EXISTS "${_PORT_GCC_STDDEF}")
   get_filename_component(PORT_HOST_STDDDEF_H "${_PORT_GCC_STDDEF}" ABSOLUTE)
 else()
-  get_filename_component(PORT_HOST_STDDDEF_H "${_PORT_GCC_DIR}/../include/stddef.h" ABSOLUTE)
+  set(PORT_HOST_STDDDEF_H "${_PORT_HOST_INC_DIR}/stddef.h")
+endif()
+if(EXISTS "${_PORT_HOST_INC_DIR}/c++/v1/stddef.h")
+  set(PORT_HOST_STDDEF_CXX_H "${_PORT_HOST_INC_DIR}/c++/v1/stddef.h")
+else()
+  set(PORT_HOST_STDDEF_CXX_H "")
 endif()
 configure_file(
   "${CMAKE_SOURCE_DIR}/port/include/hoststddef.h.in"
@@ -409,7 +443,13 @@ add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-unused-function>)
 # the Plan 9 extensions explicitly there (superset of -fms-extensions: also the
 # automatic base-pointer conversion the idiom relies on). C only — the decomp
 # is C; fast3d C++ does not use `inherits`.
-if(NOT MINGW)
+if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+  add_compile_options(
+    $<$<COMPILE_LANGUAGE:C>:-fms-extensions>
+    $<$<COMPILE_LANGUAGE:C>:-Wno-microsoft-anon-tag>
+    $<$<COMPILE_LANGUAGE:C>:-Wno-error=incompatible-function-pointer-types>
+  )
+elseif(NOT MINGW)
   # GCC-only flags: the macOS default compiler is Apple clang (via the
   # /usr/bin/gcc c99 shim), which rejects both of these.
   if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
@@ -730,10 +770,13 @@ file(GLOB SRC_LIBULTRARE_AUDIO "${CMAKE_SOURCE_DIR}/src/libultrare/audio/*.c")
 file(GLOB SRC_GU "${CMAKE_SOURCE_DIR}/src/libultra/gu/*.c")
 
 # GCC for Darwin crashes while lowering the decomp's ELF-style
-# `#pragma weak alias = target` directives. Compile generated copies with
-# those directives removed, then provide their aliases in Mach-O assembly.
+# `#pragma weak alias = target` directives, and Clang targeting PE/COFF
+# rejects `#pragma weak alias = target` alongside an `extern` declaration.
+# Compile generated copies with those directives removed, then provide their
+# aliases in assembly (Mach-O on Darwin, COFF weak externals on Clang+MinGW).
 set(SRC_MACHO_ALIASES "")
-if(APPLE)
+if(APPLE OR (MINGW AND CMAKE_C_COMPILER_ID MATCHES "Clang"))
+  find_package(Python3 REQUIRED COMPONENTS Interpreter)
   set(_MACHO_GENERATED_SOURCES "")
   set(_MACHO_WEAK_INPUTS
     "${CMAKE_SOURCE_DIR}/src/game/lv.c"
@@ -756,8 +799,13 @@ if(APPLE)
     list(REMOVE_ITEM SRC_GAME "${_INPUT}")
     list(REMOVE_ITEM SRC_GU "${_INPUT}")
   endforeach()
-  list(APPEND SRC_MACHO_ALIASES
-    "${CMAKE_SOURCE_DIR}/port/src/macho_weak_aliases.s")
+  if(APPLE)
+    list(APPEND SRC_MACHO_ALIASES
+      "${CMAKE_SOURCE_DIR}/port/src/macho_weak_aliases.s")
+  else()
+    list(APPEND SRC_MACHO_ALIASES
+      "${CMAKE_SOURCE_DIR}/port/src/coff_weak_aliases.s")
+  endif()
   set_source_files_properties(${_MACHO_GENERATED_SOURCES}
     PROPERTIES GENERATED TRUE)
 endif()
@@ -890,7 +938,10 @@ set(SRC
 set(BIN_NAME "ge007${BIN_REGION}.${TARGET_ARCH}")
 # D905: lv.c calls skyRender(); route that one call through port/src/xblabackdrop.c
 # (which calls the real skyRender, then draws an XBLA level backdrop if one is installed)
-set_source_files_properties("${CMAKE_SOURCE_DIR}/src/game/lv.c" PROPERTIES COMPILE_DEFINITIONS "skyRender=portSkyRenderHook")
+set_source_files_properties(
+  "${CMAKE_SOURCE_DIR}/src/game/lv.c"
+  "${CMAKE_BINARY_DIR}/port/src/macho_lv.c"
+  PROPERTIES COMPILE_DEFINITIONS "skyRender=portSkyRenderHook")
 
 add_executable(ge007 ${SRC})
 target_link_libraries(ge007 ${LIBS})
@@ -907,6 +958,14 @@ if(WIN32)
   # tools_pc/make_icon.py). Compiled by the resource compiler; ge007.ico is
   # resolved relative to this .rc file.
   target_sources(ge007 PRIVATE cmake/icon/ge007.rc)
+  if(TARGET_ARCH MATCHES "^aarch64$")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_custom_command(TARGET ge007 POST_BUILD
+      COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_SOURCE_DIR}/tools_pc/fix_arm64_relocs.py"
+              "$<TARGET_FILE:ge007>"
+      COMMENT "Patching ARM64 PE base relocations for absolute N64 symbols")
+  endif()
 endif()
 
 message(STATUS "Output binary: ${BIN_NAME}")

@@ -231,6 +231,9 @@ int  netplayStatus(char *out, int n);
  * STAGE_START; the in-UI/harness host calls it to start a match. */
 int  netplayLaunchMpStage(s32 stageId);
 int  netplayActive(void);
+int  netplayRejoinActive(void);          /* D1250: soft reconnect wait/live retry */
+int  netplayRejoinSecondsLeft(void);     /* 0 when inactive */
+void netplayRejoinStatus(char *out, int n);
 /* 1 on a live client session (src/game damage hook, GE_ONLINE only): the
  * server's STATE is the only source of the client's health/death. */
 int  netplayClientSuppressLocalDamage(void);

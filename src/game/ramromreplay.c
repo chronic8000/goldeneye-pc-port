@@ -3,6 +3,7 @@
 #ifdef PORT
 #include <stdio.h>
 #include <stdlib.h>
+#include "system.h"
 #endif
 #include "debugmenu_handler.h"
 #include "lv.h"
@@ -573,6 +574,16 @@ void replay_recorded_ramrom_from_indy(void)
 
 void ramromFadeToTitle(void)
 {
+#ifdef PORT
+    /* D1244: one-shot note so a short attract (mouse cancel / seed desync)
+     * is visible in ge007.log without GE_D87. */
+    static int s_fadeLogged;
+    if (!s_fadeLogged) {
+        s_fadeLogged = 1;
+        sysLogPrintf(LOG_NOTE, "D1244: attract demo fade-to-title (timer=%d)",
+                     (int)g_GlobalTimer);
+    }
+#endif
     if (bondviewGetCameraMode() != CAMERAMODE_FADE_TO_TITLE)
     {
         bondviewSetCameraMode(CAMERAMODE_FADE_TO_TITLE);

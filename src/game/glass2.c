@@ -730,7 +730,11 @@ void bullet_spark_render(s_bullet_spark *thing, Gfx *gdlarg, s32 zbufferMode)
     
     gSPSetGeometryMode(gdl++, G_CULL_BACK);
     gSPMatrix(gdl++, osVirtualToPhysical((void *) get_BONDdata_field_10E0()), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
+#ifdef PORT
+    gdl = applyRoomMatrixToDisplayListN64Verts(gdl, room); /* D1248 */
+#else
     gdl = applyRoomMatrixToDisplayList(gdl, room);
+#endif
     texSelect(&gdl, (struct sImageTableEntry *) (((u8 *) thing->unk0C) + (frame * 12)), 4, zbufferMode, 2);
     gSPVertex(gdl++, osVirtualToPhysical(vertices), 4, 0);
     gSP2Triangles(gdl++, 0, 1, 2, 0, 0, 2, 3, 0);

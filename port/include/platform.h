@@ -27,7 +27,7 @@
   #error "Unsupported platform"
 #endif
 
-#if defined(_M_X64) || defined(__x86_64__) || defined(__aarch64__)
+#if defined(_M_X64) || defined(__x86_64__) || defined(__aarch64__) || defined(_M_ARM64)
   #define PLATFORM_64BIT 1
 #endif
 
@@ -35,7 +35,7 @@
   #define PLATFORM_X86 1
 #elif defined(_M_X64) || defined(__x86_64__)
   #define PLATFORM_X86_64 1
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(_M_ARM64)
   #define PLATFORM_ARM 1
 #endif
 

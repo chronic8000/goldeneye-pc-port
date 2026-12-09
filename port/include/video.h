@@ -96,7 +96,15 @@ void videoRequestLiveConfigForKey(const char *key);
  * (host thread) applies. The Get* helpers are read-only and thread-safe. */
 void videoRequestWindowSize(int w, int h);
 void videoRequestFullscreen(int on);
+void videoRequestFullscreenToggle(void);
 void videoRequestFullscreenMode(int exclusive);   /* D511 */
+int videoGetDisplayCount(void);
+const char *videoGetDisplayName(int idx);
+/* Preference (0 = Auto) and, when pinned, the window's live display. */
+int videoGetDisplay(void);
+/* 1-based SDL display the window is on right now; 0 if unknown. */
+int videoGetDisplayActual(void);
+void videoRequestDisplay(int disp);
 void videoRequestCenterWindow(void);               /* D511 */
 void videoGetWindowSize(int *w, int *h);
 /* D447: the output rect as fractions of the window (0..1, top-left origin);

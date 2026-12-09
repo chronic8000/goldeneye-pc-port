@@ -7,6 +7,8 @@
 #ifdef PORT
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include "system.h"
 #endif
 #include <math.h>
 #include <bondtypes.h>
@@ -10838,7 +10840,13 @@ s32 playerTick(PropRecord *prop)
     s32 ret;
     s32 sub;
     PropRecord *leftprop;
+#ifdef PORT
+    /* matrix_4x4_multiply_homogeneous writes 16 floats (4x4); mtx[15]
+     * overflows by 1 float and overwrites saved x19 at [sp+0x40] on arm64. */
+    f32 mtx[16];
+#else
     f32 mtx[15];
+#endif
     s32 tailret;
     s32 anim;
     f32 angle;
@@ -10861,6 +10869,44 @@ s32 playerTick(PropRecord *prop)
  
     index = getPlayerPointerIndex(prop);
     chr = prop->chr;
+
+#ifdef PORT
+    /* GE_EXPLODETEST=<frame>[,type]: one-shot explosion at the player for
+     * fire-texture / D172 diagnostics. Default type = EXPLOSION_MUSHROOM
+     * (oil-drum). Inert unless set. */
+    {
+        static int s_explodeTestDone = 0;
+        const char *e = getenv("GE_EXPLODETEST");
+        if (!s_explodeTestDone && e && e[0] && prop != NULL && prop->stan != NULL) {
+            extern u32 videoGetFrameCount(void);
+            int want = atoi(e);
+            int typ = (int)EXPLOSION_MUSHROOM;
+            const char *comma = strchr(e, ',');
+            if (comma && comma[1]) typ = atoi(comma + 1);
+            if (want > 0 && (int)videoGetFrameCount() >= want) {
+                sysLogPrintf(LOG_NOTE,
+                    "GE_EXPLODETEST: pre type=%d frame=%u pos=(%.1f,%.1f,%.1f) rooms=%d,%d,%d,%d flags=0x%x",
+                    typ, (unsigned)videoGetFrameCount(),
+                    prop->pos.f[0], prop->pos.f[1], prop->pos.f[2],
+                    (int)(s8)prop->rooms[0], (int)(s8)prop->rooms[1],
+                    (int)(s8)prop->rooms[2], (int)(s8)prop->rooms[3],
+                    (unsigned)prop->flags);
+#if defined(VERSION_JP) || defined(VERSION_EU)
+                s32 ok = explosionCreate(NULL, &prop->pos, prop->stan, (s16)typ, 0,
+                                get_cur_playernum(), prop->rooms, 0);
+                sysLogPrintf(LOG_NOTE, "GE_EXPLODETEST: type=%d at frame %u ok=%d",
+                             typ, (unsigned)videoGetFrameCount(), (int)ok);
+#else
+                explosionCreate(NULL, &prop->pos, prop->stan, (s16)typ, 0,
+                                get_cur_playernum(), prop->rooms, 0);
+                sysLogPrintf(LOG_NOTE, "GE_EXPLODETEST: type=%d at frame %u",
+                             typ, (unsigned)videoGetFrameCount());
+#endif
+                s_explodeTestDone = 1;
+            }
+        }
+    }
+#endif
 
  
     if (chr != NULL)

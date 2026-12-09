@@ -92,9 +92,10 @@ and the D-pad strafes, as on the N64.
 keyboard/mouse is player 1 and the controller is player 2; with two or more
 controllers, the controllers take players 1–4 (`Input.MPMode` in `ge007.ini`
 changes this). A controller unplugged mid-match keeps its player when
-plugged back in. In v0.7.0, keyboard/mouse plus a single controller cannot
-get past the multiplayer character select, because player 2 cannot confirm
-a character there; use two controllers for split-screen until this is fixed.
+plugged back in. Keyboard/mouse plus a single controller can complete the
+multiplayer character select (keyboard is player 1, the pad is player 2).
+After both players lock a character, Start confirms and continues; B or
+Escape unlocks a seat so a different character can be chosen.
 
 **Options overlay with a controller** (also how it works on the Deck):
 **Select** opens it. The D-pad or left stick moves between rows, and
