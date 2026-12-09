@@ -57,7 +57,7 @@ to the original behavior.
 
 | | |
 |---|---|
-| **Windows** | Windows 10 or 11, 64-bit. Nothing to install. |
+| **Windows** | Windows 10 or 11, 64-bit (x86-64 or ARM64). Nothing to install for a release build. Native ARM64 builds use the MSYS2 CLANGARM64 toolchain ([building notes](WINDOWS-ARM64.md)). |
 | **Linux / Steam Deck** | x86-64 with glibc 2.29 or newer (Ubuntu 20.04+, Debian 11+, Fedora 30+, SteamOS). SDL2 is bundled. |
 | **macOS** (experimental) | Apple Silicon (M1 or later), macOS 15 or newer. |
 | **Graphics** | OpenGL 3.0: Intel HD 3000 (2011) or better. |
@@ -166,6 +166,11 @@ It is off by default and set in `ge007.ini`; the
 [modding guide](docs/modding.md#the-xbox-360-hd-layer) has the settings.
 No Xbox 360 content is included.
 
+Bullet hits and impact marks follow the visible HD walls (rather than an
+invisible N64-scale volume). Heavy HD stages are guarded against display-list
+overruns that could freeze the renderer; on Qualcomm Adreno GPUs, exclusive
+fullscreen is forced to borderless to avoid mid-frame hangs.
+
 ### Community campaign mods
 
 *Goldfinger 64* and *Tomorrow Never Dies 64* import from their published
@@ -190,7 +195,11 @@ speed. The *Original N64* display mode and the *Original* control style give
 you the N64 look and feel.
 
 **Is there online play or bots?**
-Not yet. Both are on the [roadmap](#status-and-roadmap) as optional extras.
+Bots are not available yet. Experimental two-player online co-op is available
+in the separate online build (`GE_ONLINE`): host or join a session, and a
+dropped peer can soft-reconnect within about a minute without reloading the
+stage. The F10 options overlay stays usable while reconnecting. This is
+work in progress and not part of the faithful single-player release binary.
 
 **Where are saves stored?**
 In `data/ge007.eep`, next to your ROM. Copy it and `ge007.ini` into a new
@@ -223,11 +232,22 @@ The full list, with workarounds, is in the
 
 ## Status and roadmap
 
-**v0.7.0 is the current release.** The whole campaign, the end credits and
-split-screen multiplayer are playable on Windows, Linux, Steam Deck and macOS
-(experimental). v0.6.0 was built and tested but never published; everything in
-it is part of v0.7.0. The [release history](docs/about.md#release-history) and
-[testing details](docs/about.md#status-in-detail) are in About the project.
+**v0.7.0 is the current upstream release.** The whole campaign, the end credits
+and split-screen multiplayer are playable on Windows, Linux, Steam Deck and
+macOS (experimental). This repository is a fork that continues from that line
+with additional work not yet in an official release download:
+
+- Experimental online co-op (separate online binary), including mid-mission
+  soft reconnect and an F10 options overlay usable during reconnect.
+- Xbox 360 HD hit detection aligned with the drawn mesh, plus hang guards on
+  heavy HD stages (including Adreno exclusive-fullscreen refusal).
+- Native Windows on ARM64 builds (`build-pc.ps1` / CLANGARM64).
+
+The [release history](docs/about.md#release-history) and
+[testing details](docs/about.md#status-in-detail) describe the upstream v0.7.0
+baseline. Official installers remain on the
+[upstream Releases](https://github.com/jkdansereau/goldeneye-pc-port/releases/latest)
+page until a fork release is published.
 
 The project is pre-1.0. The goal for 1.0 is a complete, faithful port of the
 US version on Windows, Linux, Steam Deck and Apple Silicon macOS, with every
@@ -236,12 +256,13 @@ modern option able to switch back to the original. Next up:
 - Fixing the remaining known issues.
 - Fuller texture pack support.
 - Automated testing for every release.
+- Stabilising online co-op (weapon sync on the wire, reconnect polish).
 
 After 1.0, as opt-in extras: PAL and Japanese builds moving from experimental
 to supported through automated testing
 ([#85](https://github.com/jkdansereau/goldeneye-pc-port/issues/85)), automated
 four-player split-screen checks, documented support for model packs, a
-third-person camera, online play, bots and co-op. The full list is in
+third-person camera, and bots. The full list is in
 [`docs/ROADMAP.md`](docs/ROADMAP.md). Feature requests are welcome as issues.
 
 ## Building from source
@@ -250,14 +271,21 @@ You need CMake 3.16+, a C/C++ toolchain, SDL2, zlib, OpenGL and Python 3.
 On Windows, build in the MSYS2 MINGW64 shell.
 
 ```sh
-git clone https://github.com/jkdansereau/goldeneye-pc-port.git
+git clone https://github.com/chronic8000/goldeneye-pc-port.git
 cd goldeneye-pc-port
 # extract assets from your ROM first (see docs/building.md), then:
 ./build-pc.sh ntsc-final
 ```
 
+On Windows ARM64, use PowerShell instead:
+
+```powershell
+.\build-pc.ps1 ntsc-final
+```
+
 [`docs/building.md`](docs/building.md) has the full guide for Windows, Linux
-and macOS. Contributions and forks are welcome; please read
+and macOS; [`WINDOWS-ARM64.md`](WINDOWS-ARM64.md) covers the CLANGARM64 path.
+Contributions and forks are welcome; please read
 [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
 
 ### Further reading
