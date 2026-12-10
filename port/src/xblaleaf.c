@@ -44,6 +44,36 @@ struct batch {
     int32_t shifted;
 };
 
+/* D1283: count single-tile negative-UV-window recenters (mirror guard). */
+static int32_t s_uvRetry;
+/* D1290: leaf-write rejects after all passes (audit / GE_XBROOMLOG). */
+static int32_t s_leafDropPos;
+static int32_t s_leafDropUv;
+
+void xblLeafUvRetryReset(void)
+{
+    s_uvRetry = 0;
+}
+
+int32_t xblLeafUvRetryCount(void)
+{
+    return s_uvRetry;
+}
+
+void xblLeafDropReset(void)
+{
+    s_leafDropPos = 0;
+    s_leafDropUv = 0;
+}
+
+void xblLeafDropSnapshot(int32_t *pos, int32_t *uv)
+{
+    if (pos)
+        *pos = s_leafDropPos;
+    if (uv)
+        *uv = s_leafDropUv;
+}
+
 void xblLeafInit(struct XblLeaf *l)
 {
     memset(l, 0, sizeof(*l));
@@ -132,15 +162,37 @@ static int clampS16(float f, int16_t *out)
     return 1;
 }
 
-static float triUvMiddle(const struct XbmTri *t, int axis)   /* gebeanstage.c:1192 */
+static int16_t saturateS16(float f)
 {
-    float lo = t->uv[0][axis], hi = lo;
+    const float r = roundf(f);
+    if (r < -32768.0f)
+        return -32768;
+    if (r > 32767.0f)
+        return 32767;
+    return (int16_t)r;
+}
+
+/* Shift all three tcs by the same 32768 step so deltas stay valid under WRAP. */
+static void leafAlignTc3(float tc[3])
+{
+    float mn = tc[0], mx = tc[0];
+    float off;
     int k;
+
     for (k = 1; k < 3; k++) {
-        lo = t->uv[k][axis] < lo ? t->uv[k][axis] : lo;
-        hi = t->uv[k][axis] > hi ? t->uv[k][axis] : hi;
+        if (tc[k] < mn)
+            mn = tc[k];
+        if (tc[k] > mx)
+            mx = tc[k];
     }
-    return (lo + hi) * 0.5f;
+    if (mn >= -32768.0f && mx <= 32767.0f)
+        return;
+    if (mx - mn <= 32767.0f)
+        off = floorf(mn / 32768.0f) * 32768.0f;
+    else
+        off = floorf((mn + mx) * 0.5f / 32768.0f) * 32768.0f;
+    for (k = 0; k < 3; k++)
+        tc[k] -= off;
 }
 
 static float triNormal(const struct XbmTri *t, float *n)    /* gebeanstage.c:1757 */
@@ -258,7 +310,7 @@ int xblLeafWrite(struct XblLeaf *l, const struct XbmTri *tris, int32_t *list, in
             struct XblVtx rv[3];
             float lift[3];
             uint8_t idx[3];
-            int ok = 1, need = 0, pass, k;
+            int ok = 1, need = 0, pass, k, posOk = 1, uvOk = 1;
 
             if (side == 1 && !t->fights)
                 continue;
@@ -319,11 +371,44 @@ int xblLeafWrite(struct XblLeaf *l, const struct XbmTri *tris, int32_t *list, in
                 curtex = t->tex;
             }
 
+            {
+                float triMinU = t->uv[0][0], triMaxU = triMinU, triMinV = t->uv[0][1], triMaxV = triMinV;
+                const float uvSlack = 1.0f / ss;
+                int triSingleTile;
+
             if (!b.shifted) {
-                b.shiftu = clampu ? 0.0f : floorf(t->uv[0][0]);
-                b.shiftv = clampv ? p->pics->clampShift[t->tex] : floorf(t->uv[0][1]);
+                float minU = triMinU, maxU = triMaxU, minV = triMinV, maxV = triMaxV;
+
+                for (k = 1; k < 3; k++) {
+                    if (t->uv[k][0] < minU)
+                        minU = t->uv[k][0];
+                    if (t->uv[k][0] > maxU)
+                        maxU = t->uv[k][0];
+                    if (t->uv[k][1] < minV)
+                        minV = t->uv[k][1];
+                    if (t->uv[k][1] > maxV)
+                        maxV = t->uv[k][1];
+                }
+                /* D1275: vtx-0 floor left negative tc in s16 (V-wrap mirror); room
+                 * pictures use flipv so shift from max V (+1) like the backdrop */
+                b.shiftu = clampu ? 0.0f : floorf(minU);
+                b.shiftv = clampv ? p->pics->clampShift[t->tex]
+                                  : (p->flipv ? floorf(maxV) + 1.0f : floorf(minV));
                 b.shifted = 1;
             }
+
+            for (k = 1; k < 3; k++) {
+                if (t->uv[k][0] < triMinU)
+                    triMinU = t->uv[k][0];
+                if (t->uv[k][0] > triMaxU)
+                    triMaxU = t->uv[k][0];
+                if (t->uv[k][1] < triMinV)
+                    triMinV = t->uv[k][1];
+                if (t->uv[k][1] > triMaxV)
+                    triMaxV = t->uv[k][1];
+            }
+            triSingleTile = (triMaxU - triMinU <= 1.0f + uvSlack)
+                && (triMaxV - triMinV <= 1.0f + 1.0f / ts);
 
             /* A decal is lifted off its base before its corners are rounded to
              * whole units (gebeanstage.c:1440-1455) */
@@ -335,32 +420,112 @@ int xblLeafWrite(struct XblLeaf *l, const struct XbmTri *tris, int32_t *list, in
                         lift[k] = n[k] * XBL_DECAL_LIFT;
             }
 
-            for (pass = 0; pass < 2; pass++) {
+            posOk = 1;
+            uvOk = 1;
+            for (pass = 0; pass < 3; pass++) {
+                float tcU[3], tcV[3];
+
+                posOk = 1;
+                uvOk = 1;
+
                 ok = 1;
-                for (k = 0; k < 3 && ok; k++) {
+                if (pass == 0 && triSingleTile && !clampv && !clampu) {
+                    for (k = 0; k < 3 && ok; k++) {
+                        const float tu = t->uv[k][0] - b.shiftu;
+                        const float tv = p->flipv ? b.shiftv - t->uv[k][1] : t->uv[k][1] - b.shiftv;
+
+                        if (tu < -1.0f / ss || tv < -1.0f / ts)
+                            ok = 0;
+                    }
+                }
+                if (!ok)
+                    goto leaf_pass_retry;
+                for (k = 0; k < 3; k++) {
+                    const float tu = t->uv[k][0] - b.shiftu;
                     const float tv = p->flipv ? b.shiftv - t->uv[k][1] : t->uv[k][1] - b.shiftv;
-                    ok = clampS16((t->pos[k][0] + lift[0] - roompos[0]) * vs, &rv[k].ob[0])
-                      && clampS16((t->pos[k][1] + lift[1] - roompos[1]) * vs, &rv[k].ob[1])
-                      && clampS16((t->pos[k][2] + lift[2] - roompos[2]) * vs, &rv[k].ob[2])
-                      && clampS16((t->uv[k][0] - b.shiftu) * ss, &rv[k].tc[0])
-                      && clampS16(tv * ts, &rv[k].tc[1]);
+                    const float px = (t->pos[k][0] + lift[0] - roompos[0]) * vs;
+                    const float py = (t->pos[k][1] + lift[1] - roompos[1]) * vs;
+                    const float pz = (t->pos[k][2] + lift[2] - roompos[2]) * vs;
+
+                    tcU[k] = tu * ss;
+                    tcV[k] = tv * ts;
                     /* inline colour (GE Vtx), A R G B -> R G B A */
                     rv[k].cn[0] = (uint8_t)(t->argb[k] >> 16);
                     rv[k].cn[1] = (uint8_t)(t->argb[k] >> 8);
                     rv[k].cn[2] = (uint8_t)t->argb[k];
                     rv[k].cn[3] = (uint8_t)(t->argb[k] >> 24);
+                    /* D1291: room + prop sky cards — rgb=0 SHADE → black slabs */
+                    if (!rv[k].cn[0] && !rv[k].cn[1] && !rv[k].cn[2]) {
+                        rv[k].cn[0] = rv[k].cn[1] = rv[k].cn[2] = 0xff;
+                        if (!rv[k].cn[3])
+                            rv[k].cn[3] = 0xff;
+                    }
+                    if (pass < 2) {
+                        posOk = posOk && clampS16(px, &rv[k].ob[0]) && clampS16(py, &rv[k].ob[1]) && clampS16(pz, &rv[k].ob[2]);
+                    } else {
+                        rv[k].ob[0] = saturateS16(px);
+                        rv[k].ob[1] = saturateS16(py);
+                        rv[k].ob[2] = saturateS16(pz);
+                    }
                 }
-                if (ok || pass == 1)
+                if (!posOk && pass < 2) {
+                    ok = 0;
+                    goto leaf_pass_retry;
+                }
+                if (pass == 2) {
+                    if (!clampu)
+                        leafAlignTc3(tcU);
+                    if (!clampv)
+                        leafAlignTc3(tcV);
+                }
+                for (k = 0; k < 3; k++) {
+                    if (pass < 2) {
+                        if (!clampS16(tcU[k], &rv[k].tc[0]) || !clampS16(tcV[k], &rv[k].tc[1]))
+                            uvOk = 0;
+                    } else {
+                        rv[k].tc[0] = saturateS16(tcU[k]);
+                        rv[k].tc[1] = saturateS16(tcV[k]);
+                    }
+                }
+                /* D1292: pass-2 saturate can collapse all three tcs onto one texel
+                 * (tall outdoor pillar / black sky slab). Drop that smear. */
+                if (pass == 2
+                    && rv[0].tc[0] == rv[1].tc[0] && rv[1].tc[0] == rv[2].tc[0]
+                    && rv[0].tc[1] == rv[1].tc[1] && rv[1].tc[1] == rv[2].tc[1]) {
+                    ok = 0;
                     break;
-                /* outside this batch's texture window: start one centred on
-                 * this triangle's UV middle (gebeanstage.c:1476-1490) */
+                }
+                if (pass < 2 && !uvOk)
+                    ok = 0;
+                else
+                    ok = 1;
+                if (ok || pass == 2)
+                    break;
+leaf_pass_retry:
+                if (pass == 2)
+                    break;
                 batchFlush(l, &b);
-                b.shiftu = clampu ? 0.0f : floorf(triUvMiddle(t, 0));
-                b.shiftv = clampv ? p->pics->clampShift[t->tex] : floorf(triUvMiddle(t, 1));
+                if (pass == 0) {
+                    b.shiftu = clampu ? 0.0f : floorf(triMinU);
+                    b.shiftv = clampv ? p->pics->clampShift[t->tex]
+                                      : (p->flipv ? floorf(triMaxV) + 1.0f : floorf(triMinV));
+                } else {
+                    b.shiftu = clampu ? 0.0f : (triMinU + triMaxU) * 0.5f;
+                    b.shiftv = clampv ? p->pics->clampShift[t->tex] : (triMinV + triMaxV) * 0.5f;
+                }
                 b.shifted = 1;
+                s_uvRetry++;
             }
 
             if (!ok) {
+                /* D1278: a failed middle shift left shifted=1; the next tri then
+                 * skipped extent recompute and dropped whole wall runs. */
+                batchFlush(l, &b);
+                b.shifted = 0;
+                if (!posOk)
+                    s_leafDropPos++;
+                else
+                    s_leafDropUv++;
                 (*dropped)++;
                 continue;
             }
@@ -387,6 +552,7 @@ int xblLeafWrite(struct XblLeaf *l, const struct XbmTri *tris, int32_t *list, in
             b.tris[b.numtris][1] = idx[1];
             b.tris[b.numtris][2] = idx[2];
             b.numtris++;
+            }
         }
     }
 

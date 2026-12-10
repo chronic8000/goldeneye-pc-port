@@ -21,12 +21,21 @@
 #include "net/netmenu.h"
 #include "net/coopmode.h"
 #include "bondconstants.h"   /* LEVELID_* (D1092) */
+#include "mpstages.h"
+#include "mp_weapon.h"
+#include "mparsenal.h"
+#include "front.h"
+#include "language.h"
 
 /* D38: <string.h> resolves to the decomp stub; declare what is used. */
 extern void *memset(void *s, int c, unsigned long long n);
 extern unsigned long long strlen(const char *s);
 extern int strcmp(const char *a, const char *b);
 extern char *strncpy(char *d, const char *s, unsigned long long n);
+
+extern struct MP_selectable_chars mp_chr_setup[];
+extern s32 num_chars_selectable_mp;
+extern s32 player_char[];
 
 #define NM_NAME_MAX 23    /* NP_NAME_WIRE_SIZE - 1 */
 #define NM_PORT_MAX 5
@@ -57,8 +66,13 @@ static const struct { int stage; const char *label; } kCoopStages[] = {
 };
 #define NM_COOP_STAGES ((int)(sizeof(kCoopStages) / sizeof(kCoopStages[0])))
 static const char *const kCoopDiff[3] = { "Agent", "Secret Agent", "00 Agent" };
-static int s_coopMission = -1;   /* stage id, -1 = off */
+static int s_coopMission = -1;   /* stage id, -1 = off (multiplayer host mode) */
 static int s_coopDiff = 0;
+
+/* D1305: MP host options on the Online page (when co-op mission is Off). */
+static int s_mpStageIdx = 1;     /* index into mpStagesTable(); skip 0 if random */
+static int s_mpCharHost = 0;     /* mp_chr_setup index for seat 0 */
+static int s_mpCharGuest = 0;    /* default for remote seats */
 
 static int coopIndex(void)   /* -1 = off / not in the table */
 {
@@ -68,10 +82,43 @@ static int coopIndex(void)   /* -1 = off / not in the table */
     return -1;
 }
 
+static int mpStageCount(void)
+{
+    s32 n = mpStagesCount();
+    return n > 0 ? (int)n : 0;
+}
+
+static int mpCharCount(void)
+{
+    int n = (int)num_chars_selectable_mp;
+    if (n < 1)
+        n = 8;
+    return n;
+}
+
+static void clampMpPicks(void)
+{
+    int nSt, nCh;
+    mpStagesRebuild();   /* CutContent / Full arsenal roster may have changed */
+    nSt = mpStageCount();
+    nCh = mpCharCount();
+    if (nSt > 0) {
+        if (s_mpStageIdx < 0 || s_mpStageIdx >= nSt)
+            s_mpStageIdx = (nSt > 1) ? 1 : 0;
+    }
+    if (s_mpCharHost < 0 || s_mpCharHost >= nCh)
+        s_mpCharHost = 0;
+    if (s_mpCharGuest < 0 || s_mpCharGuest >= nCh)
+        s_mpCharGuest = 0;
+}
+
 PD_CONSTRUCTOR static void netmenuConfigInit(void)
 {
     configRegisterInt("Net.CoopMission", &s_coopMission, -1, 255);
     configRegisterInt("Net.CoopDifficulty", &s_coopDiff, 0, 2);
+    configRegisterInt("Net.MpStage", &s_mpStageIdx, 0, 255);
+    configRegisterInt("Net.MpCharHost", &s_mpCharHost, 0, 127);
+    configRegisterInt("Net.MpCharGuest", &s_mpCharGuest, 0, 127);
     configRegisterString("Net.Name", s_name, sizeof(s_name));
     configRegisterString("Net.HostPort", s_port, sizeof(s_port));
     configRegisterString("Net.JoinAddress", s_addr, sizeof(s_addr));
@@ -249,15 +296,46 @@ int netmenuStatus(char *out, int n)
     return netplayStatus(out, n);
 }
 
-/* D1092: dir > 0 forward, < 0 backward; Off -> stages -> Off. */
+/* D1092 / D1305: dir > 0 forward, < 0 backward. */
 void netmenuCoopCycle(int what, int dir)
 {
-    if (what == NETMENU_COOP_MISSION) {
+    int step = (dir >= 0) ? 1 : -1;
+    int n;
+
+    clampMpPicks();
+    switch (what) {
+    case NETMENU_COOP_MISSION: {
         int i = coopIndex();   /* -1 = Off; ring has NM_COOP_STAGES + 1 slots */
         int slot = (i + 1 + (dir >= 0 ? 1 : NM_COOP_STAGES)) % (NM_COOP_STAGES + 1);
         s_coopMission = slot == 0 ? -1 : kCoopStages[slot - 1].stage;
-    } else {
+        break;
+    }
+    case NETMENU_COOP_DIFF:
         s_coopDiff = (s_coopDiff + (dir >= 0 ? 1 : 2)) % 3;
+        break;
+    case NETMENU_MP_FULLARSENAL:
+        mparsenalSetFullArsenal(!mparsenalFullArsenal());
+        break;
+    case NETMENU_MP_WEAPONSET:
+        n = mparsenalWeaponSetCount();
+        if (n > 0)
+            setMPWeaponSet((getMPWeaponSet() + step + n) % n);
+        break;
+    case NETMENU_MP_STAGE:
+        n = mpStageCount();
+        if (n > 0)
+            s_mpStageIdx = (s_mpStageIdx + step + n) % n;
+        break;
+    case NETMENU_MP_CHAR_HOST:
+        n = mpCharCount();
+        s_mpCharHost = (s_mpCharHost + step + n) % n;
+        break;
+    case NETMENU_MP_CHAR_GUEST:
+        n = mpCharCount();
+        s_mpCharGuest = (s_mpCharGuest + step + n) % n;
+        break;
+    default:
+        break;
     }
     configSave();
 }
@@ -267,41 +345,180 @@ static const char *coopStartBlock(void)
 {
     char st[96];
     int code = netplayStatus(st, sizeof(st));
-    if (coopIndex() < 0)
-        return "choose a mission";
+    struct mp_stage_setup *tbl;
+    s32 sid;
+
     if (code == 1)
         return "waiting for partner";
     if (code != 3)
         return "host first";
+    if (coopIndex() >= 0)
+        return NULL;   /* campaign co-op */
+    /* Multiplayer host: need a real stage id from the MP table. */
+    clampMpPicks();
+    tbl = mpStagesTable();
+    if (!tbl || mpStageCount() <= 0)
+        return "no MP stages";
+    sid = tbl[s_mpStageIdx].stage_id;
+    if (sid < 0)
+        return "pick a stage";
     return NULL;
+}
+
+static void charLabel(int idx, char *out, int n)
+{
+    u8 *t;
+    clampMpPicks();
+    if (idx < 0 || idx >= mpCharCount()) {
+        snprintf(out, (size_t)n, "#%d", idx);
+        return;
+    }
+    t = langGet(mp_chr_setup[idx].text_preset);
+    if (t && t[0])
+        snprintf(out, (size_t)n, "%s", (const char *)t);
+    else
+        snprintf(out, (size_t)n, "char %d", idx);
 }
 
 void netmenuCoopText(int what, char *out, int n)
 {
     int i;
     const char *why;
+    const char *nm;
+    struct mp_stage_setup *tbl;
+    u8 *stxt;
+
     if (n <= 0)
         return;
-    if (what == NETMENU_COOP_MISSION) {
+    clampMpPicks();
+    switch (what) {
+    case NETMENU_COOP_MISSION:
         i = coopIndex();
         snprintf(out, (size_t)n, "%s", i < 0 ? "Off (multiplayer)" : kCoopStages[i].label);
-    } else if (what == NETMENU_COOP_DIFF) {
+        break;
+    case NETMENU_COOP_DIFF:
         snprintf(out, (size_t)n, "%s", kCoopDiff[s_coopDiff < 0 || s_coopDiff > 2 ? 0 : s_coopDiff]);
-    } else {
+        break;
+    case NETMENU_COOP_START:
         why = coopStartBlock();
-        snprintf(out, (size_t)n, "%s", why ? why : "ready");
+        if (why)
+            snprintf(out, (size_t)n, "%s", why);
+        else if (coopIndex() < 0)
+            snprintf(out, (size_t)n, "ready (MP)");
+        else
+            snprintf(out, (size_t)n, "ready");
+        break;
+    case NETMENU_MP_FULLARSENAL:
+        snprintf(out, (size_t)n, "%s", mparsenalFullArsenal() ? "On" : "Off");
+        break;
+    case NETMENU_MP_WEAPONSET:
+        nm = mparsenalWeaponSetName(getMPWeaponSet());
+        if (nm)
+            snprintf(out, (size_t)n, "%s", nm);
+        else
+            snprintf(out, (size_t)n, "set %d", getMPWeaponSet());
+        break;
+    case NETMENU_MP_STAGE:
+        tbl = mpStagesTable();
+        if (!tbl || mpStageCount() <= 0) {
+            snprintf(out, (size_t)n, "(none)");
+            break;
+        }
+        stxt = mpStageFolderText(s_mpStageIdx);
+        if (stxt && stxt[0])
+            snprintf(out, (size_t)n, "%s", (const char *)stxt);
+        else
+            snprintf(out, (size_t)n, "stage %d", (int)tbl[s_mpStageIdx].stage_id);
+        break;
+    case NETMENU_MP_CHAR_HOST:
+        charLabel(s_mpCharHost, out, n);
+        break;
+    case NETMENU_MP_CHAR_GUEST:
+        charLabel(s_mpCharGuest, out, n);
+        break;
+    default:
+        out[0] = 0;
+        break;
     }
+}
+
+void netmenuApplySeatedChars(void)
+{
+    int i;
+    clampMpPicks();
+    player_char[0] = s_mpCharHost;
+    for (i = 1; i < MAX_PLAYER_COUNT; i++)
+        player_char[i] = s_mpCharGuest;
+}
+
+void netmenuCaptureFromGameMp(void)
+{
+    int nCh = mpCharCount();
+    int nSt = mpStageCount();
+    int i;
+
+    if (player_char[0] >= 0 && player_char[0] < nCh)
+        s_mpCharHost = player_char[0];
+    if (player_char[1] >= 0 && player_char[1] < nCh)
+        s_mpCharGuest = player_char[1];
+    /* Match Online stage index to the stage the in-game menu selected. */
+    if (nSt > 0) {
+        struct mp_stage_setup *tbl = mpStagesTable();
+        extern s32 selected_stage;
+        for (i = 0; i < nSt; i++) {
+            if (tbl[i].stage_id == selected_stage) {
+                s_mpStageIdx = i;
+                break;
+            }
+        }
+    }
+    configSave();
 }
 
 int netmenuCoopStart(void)
 {
     int i = coopIndex();
+    struct mp_stage_setup *tbl;
+    s32 sid;
+
     if (coopStartBlock())
         return -1;
-    sysLogPrintf(LOG_NOTE, "netmenu: Start mission: stage %d (%s) difficulty %d",
-                 kCoopStages[i].stage, kCoopStages[i].label, s_coopDiff);
-    netCoopHostSelect(kCoopStages[i].stage, s_coopDiff);
-    return netplayLaunchMpStage(kCoopStages[i].stage);
+    if (i >= 0) {
+        sysLogPrintf(LOG_NOTE, "netmenu: Start mission: stage %d (%s) difficulty %d",
+                     kCoopStages[i].stage, kCoopStages[i].label, s_coopDiff);
+        netCoopHostSelect(kCoopStages[i].stage, s_coopDiff);
+        return netplayLaunchMpStage(kCoopStages[i].stage);
+    }
+    /* Multiplayer: launch the Online-page stage with current weapon set / chars. */
+    clampMpPicks();
+    tbl = mpStagesTable();
+    sid = tbl[s_mpStageIdx].stage_id;
+    sysLogPrintf(LOG_NOTE,
+                 "netmenu: Start MP match: stage %d idx %d weapons %d chars %d/%d FullArsenal=%d",
+                 (int)sid, s_mpStageIdx, getMPWeaponSet(),
+                 s_mpCharHost, s_mpCharGuest, mparsenalFullArsenal());
+    netmenuApplySeatedChars();
+    return netplayLaunchMpStage(sid);
+}
+
+/* D1306: in-game MP options START while hosting with a partner. */
+int netmenuMpFromInGame(s32 stage)
+{
+    char st[96];
+    int code;
+
+    if (stage < 0)
+        return 0;
+    code = netplayStatus(st, sizeof(st));
+    if (code != 3)
+        return 0;   /* not a live host+partner session — local START */
+    /* Clear any leftover co-op request so this is free MP. */
+    netCoopHostSelect(-1, 0);
+    netmenuCaptureFromGameMp();
+    sysLogPrintf(LOG_NOTE,
+                 "netmenu: in-game MP START -> netplay stage %d weapons %d chars %d/%d",
+                 (int)stage, getMPWeaponSet(), s_mpCharHost, s_mpCharGuest);
+    return netplayLaunchMpStage(stage) == 0 ? 1 : 0;
 }
 
 /* D1095: the front end's own solo launch (briefing / 007 options) while

@@ -274,6 +274,30 @@ void bossInitMainthreadData(void)
             }
         }
     }
+    else if (tokenFind(1, "-devstage") != 0 && tokenFind(1, "-m") == 0)
+    {
+        const char *ds = tokenFind(1, "-devstage");
+        const char *hard = tokenFind(1, "-hard");
+        s32 wantId = (s32)strtol(ds, NULL, 0);
+        s32 k;
+
+        for (k = 0; memallocstringtable[k].id != 0; k++)
+        {
+            if (memallocstringtable[k].id == wantId)
+            {
+                static char portDevTokenBuf[160];
+
+                if (hard != NULL && hard[0] != '\0')
+                    sprintf(portDevTokenBuf, "-devstage %d -hard%c %s", (int)wantId, hard[0],
+                            memallocstringtable[k].string);
+                else
+                    sprintf(portDevTokenBuf, "-devstage %d %s", (int)wantId,
+                            memallocstringtable[k].string);
+                tokenSetString(portDevTokenBuf);
+                break;
+            }
+        }
+    }
 #endif
 
     if (tokenFind(1, "-m") != 0)
@@ -417,6 +441,12 @@ void bossMainloop(void)
         // eg, "09" = 48*10 + 57 - 528 = 9
         g_StageNum = (((s32)(tokenFindLevel[0] * 10) + (s32)tokenFindLevel[1]) - 0x210);
     }
+#ifdef PORT
+    else if (tokenFind(1, "-devstage") != NULL)
+    {
+        g_StageNum = (s32)strtol(tokenFind(1, "-devstage"), NULL, 0);
+    }
+#endif
 
     if (g_StageNum != LEVELID_TITLE)
     {
@@ -445,6 +475,36 @@ void bossMainloop(void)
         pendingGfx = 0;
 
         test_if_recording_demos_this_stage_load(g_StageNum, lvlGetSelectedDifficulty());
+#ifdef PORT
+        /* D1220: a bare `-level_NN` boot injects that stage's memalloc row once
+         * (D121) and never re-applies later rows — title/attract then inherit
+         * the boot level's pools (garbage icons, rainbow Frigate water). When
+         * the session booted with `-level_` and the flag stayed off, re-apply
+         * the row for g_StageNum here without setting the flag (that would
+         * reroute boot through the title). No-arg launches unchanged. */
+        if (!g_DebugAndUpdateStageFlag &&
+            (tokenFind(1, "-level_") != 0 || tokenFind(1, "-devstage") != 0))
+        {
+            stringIndex = 0;
+            while (memallocstringtable[stringIndex].id)
+            {
+                if (memallocstringtable[stringIndex].id == g_StageNum)
+                    break;
+                stringIndex++;
+            }
+            if (memallocstringtable[stringIndex].id != 0)
+            {
+#ifdef GE_ONLINE
+                {
+                    const char *coopmem = netCoopMemallocString(g_StageNum, get_selected_num_players());
+                    tokenSetString(coopmem != NULL ? coopmem : (const char *)memallocstringtable[stringIndex].string);
+                }
+#else
+                tokenSetString(memallocstringtable[stringIndex].string);
+#endif
+            }
+        }
+#endif
         if (g_DebugAndUpdateStageFlag)
         {
             stringIndex = -1;

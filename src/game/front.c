@@ -55,6 +55,8 @@
 #ifdef PORT
 #include "hudaspect.h"   /* D335 front-end pillarbox under native widescreen */
 #include "portaddr.h"
+#include "mparsenal.h"   /* D1301: FullMpArsenal / dual-wield */
+#include "config.h"
 #ifdef GE_ONLINE
 #include <net/coopmode.h> /* D1072 H6 / D1091: the co-op report */
 #endif
@@ -265,6 +267,10 @@ s32 highlight_health;
 s32 highlight_controlstyle;
 //CODE.bss:800697E8
 s32 highlight_aimadjustment;
+#ifdef PORT
+/* D1304: Full arsenal unlock on the MP options screen (not F10 Dev). */
+s32 highlight_fullarsenal;
+#endif
 //CODE.bss:800697EC                     .align 4
 
 /**
@@ -670,6 +676,18 @@ struct MP_selectable_chars mp_chr_setup[] = {
     {getStringID(LTITLE, TITLE_STR_224_MARION), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Marion_Rosika, 1.0446},
     {getStringID(LTITLE, TITLE_STR_225_MANDY), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Mandy, 1.0446},
     {getStringID(LTITLE, TITLE_STR_226_VIVIEN), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Vivien, 1.0446}
+#ifdef PORT
+    /* D1301/D1302: campaign outfit variants (indices 0x40..); selectable when FullMpArsenal/CutContent.
+     * Natalya jungle + unused blue dress (CbluewomanZ) are the only ROM-backed Xenia-adjacent extras;
+     * Jack Wade has no BODY/HEAD. Fixed-head bodies use Brosnan tuxedo as the safe MP head slot. */
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Special_Operations_Uniform, HEAD_Male_Brosnan_Boiler, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Formal_Wear, HEAD_Male_Brosnan_Default, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Jungle_Fatigues, HEAD_Male_Brosnan_Jungle, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Parka, HEAD_Male_Brosnan_Parka, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_188_TREVELYAN), MALE, IMG_MPC_TREVELYAN, BODY_Trevelyan_006, HEAD_Male_Brosnan_Tuxedo, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_191_NATALYA), FEMALE, IMG_MPC_NATALYA, BODY_Natalya_Jungle_Fatigues, HEAD_Male_Brosnan_Tuxedo, 0.96609998}
+    ,{getStringID(LTITLE, TITLE_STR_190_XENIA), FEMALE, IMG_MPC_XENIA, BODY_Unused_Female, HEAD_Male_Brosnan_Tuxedo, 0.88529998}
+#endif
 };
 #else
 struct MP_selectable_chars mp_chr_setup[] = {
@@ -737,6 +755,18 @@ struct MP_selectable_chars mp_chr_setup[] = {
     {getStringID(LTITLE, TITLE_STR_224_MARION), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Marion_Rosika, 1.0446},
     {getStringID(LTITLE, TITLE_STR_225_MANDY), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Mandy, 1.0446},
     {getStringID(LTITLE, TITLE_STR_226_VIVIEN), FEMALE, IMG_MPC_RANDOM, BODY_Brosnan_Tuxedo,                   HEAD_Female_Vivien, 1.0446}
+#ifdef PORT
+    /* D1301/D1302: campaign outfit variants (indices 0x40..); selectable when FullMpArsenal/CutContent.
+     * Natalya jungle + unused blue dress (CbluewomanZ) are the only ROM-backed Xenia-adjacent extras;
+     * Jack Wade has no BODY/HEAD. Fixed-head bodies use Brosnan tuxedo as the safe MP head slot. */
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Special_Operations_Uniform, HEAD_Male_Brosnan_Boiler, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Formal_Wear, HEAD_Male_Brosnan_Default, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Jungle_Fatigues, HEAD_Male_Brosnan_Jungle, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_184_BOND), MALE, IMG_MPC_BROSNAN, BODY_Parka, HEAD_Male_Brosnan_Parka, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_188_TREVELYAN), MALE, IMG_MPC_TREVELYAN, BODY_Trevelyan_006, HEAD_Male_Brosnan_Tuxedo, 1.0}
+    ,{getStringID(LTITLE, TITLE_STR_191_NATALYA), FEMALE, IMG_MPC_NATALYA, BODY_Natalya_Jungle_Fatigues, HEAD_Male_Brosnan_Tuxedo, 0.96609998}
+    ,{getStringID(LTITLE, TITLE_STR_190_XENIA), FEMALE, IMG_MPC_XENIA, BODY_Unused_Female, HEAD_Male_Brosnan_Tuxedo, 0.88529998}
+#endif
 };
 #endif
 
@@ -774,7 +804,12 @@ struct MP_sight_aim_settings mp_sight_adjust_table[] = {
 };
 
 s32 selected_num_players = 0;
-s32 player_char[MAX_PLAYER_COUNT] = { -1, -1, -1, -1 };
+s32 player_char[MAX_PLAYER_COUNT] = {
+    -1, -1, -1, -1
+#ifdef PORT
+    , -1, -1, -1, -1
+#endif
+};
 s32 MP_stage_selected = MP_STAGE_TEMPLE;
 s32 game_length = LEN_10MIN; //10minutes
 s32 aim_sight_adjustment = 3; //"Sight ON, Auto Aim ON"
@@ -4400,7 +4435,11 @@ void reset_mp_options_for_scenario(MPSCENARIOS scenarioid)
         {
             game_length = 2;
         }
+#ifdef PORT
+        if (!mparsenalFullArsenal() && 0xd < getMPWeaponSet())
+#else
         if (0xd < getMPWeaponSet())
+#endif
         {
             setMPWeaponSet(0xd);
         }
@@ -4408,7 +4447,11 @@ void reset_mp_options_for_scenario(MPSCENARIOS scenarioid)
     case SCENARIO_YOLT:
         game_length = 7;
 
+#ifdef PORT
+        if (!mparsenalFullArsenal() && 0xd < getMPWeaponSet())
+#else
         if (0xd < getMPWeaponSet())
+#endif
         {
             setMPWeaponSet(0xd);
         }
@@ -4419,7 +4462,11 @@ void reset_mp_options_for_scenario(MPSCENARIOS scenarioid)
         {
             game_length = 2;
         }
+#ifdef PORT
+        if (!mparsenalFullArsenal() && 0xd < getMPWeaponSet())
+#else
         if (0xd < getMPWeaponSet())
+#endif
         {
             setMPWeaponSet(0xd);
         }
@@ -4429,8 +4476,15 @@ void reset_mp_options_for_scenario(MPSCENARIOS scenarioid)
         {
             game_length = 2;
         }
+#ifdef PORT
+        if (!mparsenalFullArsenal()) {
+            setMPWeaponSet(0xd);
+            unlock_weapon_select = 0;
+        }
+#else
         setMPWeaponSet(0xd);
         unlock_weapon_select = 0;
+#endif
         break;
     case SCENARIO_LTK:
         if (6 < game_length)
@@ -4528,6 +4582,9 @@ void init_menu0E_mpoptions(void)
     highlight_health = FALSE;
     highlight_controlstyle = FALSE;
     highlight_aimadjustment = FALSE;
+#ifdef PORT
+    highlight_fullarsenal = FALSE;
+#endif
     load_walletbond();
 }
 
@@ -4552,6 +4609,9 @@ void interface_menu0E_mpoptions(void)
     s32 health_selected = 0;
     s32 controlstyle_selected = 0;
     s32 aimadjust_selected = 0;
+#ifdef PORT
+    s32 fullarsenal_selected = 0;
+#endif
 
     viSetFovY(FOV_Y_F);
     viSetAspect(ASPECT_RATIO_SD);
@@ -4583,6 +4643,9 @@ void interface_menu0E_mpoptions(void)
         highlight_health = 0;
         highlight_controlstyle = 0;
         highlight_aimadjustment = 0;
+#ifdef PORT
+        highlight_fullarsenal = 0;
+#endif
 
         if (frontCheckCursorOnPreviousTab())
         {
@@ -4595,6 +4658,13 @@ void interface_menu0E_mpoptions(void)
         else
         {
             s32 temp_f6 = cursor_v_pos;
+#ifdef PORT
+            if (temp_f6 >= 0x12D)
+            {
+                highlight_fullarsenal = 1;
+            }
+            else
+#endif
             if ((temp_f6 >= 0x119) && (unlock_aim_sight))
             {
                 highlight_aimadjustment = 1;
@@ -4686,6 +4756,12 @@ void interface_menu0E_mpoptions(void)
         {
             aimadjust_selected = 1;
         }
+#ifdef PORT
+        else if (highlight_fullarsenal)
+        {
+            fullarsenal_selected = 1;
+        }
+#endif
 
         sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
     }
@@ -4725,6 +4801,11 @@ void interface_menu0E_mpoptions(void)
             selected_stage = multi_stage_setups[MP_stage_selected].stage_id;
         }
 
+#ifdef GE_ONLINE
+        /* D1306: hosting with a partner — same netplay launch as F10 Online Start. */
+        if (netmenuMpFromInGame(selected_stage))
+            return;
+#endif
         briefingpage = -1;
         frontChangeMenu(MENU_RUN_STAGE, 1);
 
@@ -4787,6 +4868,13 @@ void interface_menu0E_mpoptions(void)
     {
         advance_aim_settings_selection();
     }
+#ifdef PORT
+    if (fullarsenal_selected)
+    {
+        mparsenalSetFullArsenal(!mparsenalFullArsenal());
+        configSave();
+    }
+#endif
 }
 
 
@@ -4977,7 +5065,17 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
 
+#ifdef PORT
+  /* D1303: port themed packs (index >= 14) have no PAL ROM bank strings; use
+   * English labels from mparsenal. Vanilla 0..13 keep langGet. */
+  {
+    s32 wset = getMPWeaponSet();
+    const char *portName = (wset >= 14) ? mparsenalWeaponSetName(wset) : NULL;
+    text = portName ? (u8 *)portName : langGet(*(getPtrMPWeaponSetTextID()));
+  }
+#else
   text = langGet(*(getPtrMPWeaponSetTextID()));
+#endif
   x = 0xa0;
   y = 0xc9;
   if (unlock_weapon_select) {
@@ -4998,6 +5096,31 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
     entry = 0x70;
   }
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
+
+#ifdef PORT
+  /* D1304: unlock themed weapon packs here — pick the set on Weapons above. */
+  {
+    static u8 kFullArsenalLabel[] = "Full arsenal";
+    static u8 kOn[] = "On";
+    static u8 kOff[] = "Off";
+    s32 labW, labH;
+    text = kFullArsenalLabel;
+    textMeasure(&labH, &labW, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
+    x = 0x39;
+    y = 0x12D;
+    if (highlight_fullarsenal) {
+      DL = microcode_constructor_related_to_menus(DL, 0x37, 0x12C, labW + 0x3c, 0x13B, 0x32);
+    }
+    DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xff,
+                        viGetX(), viGetY(), 0, 0);
+    text = mparsenalFullArsenal() ? kOn : kOff;
+    x = 0xa0;
+    y = 0x12D;
+    DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xff,
+                        viGetX(), viGetY(), 0, 0);
+  }
+#endif
+
   DL = frontAddPreviousTabText(DL);
   DL = frontAddStartTabText(DL);
   DL = frontDrawCursor(DL);
@@ -8679,7 +8802,7 @@ Gfx *constructor_menu18_displaycast(Gfx *DL)
     gDPSetTextureLOD(DL++, G_TL_LOD);
  
     DL = microcode_constructor(DL);
- 
+
     if (full_actor_intro == FALSE)
     {
         text = langGet( (u16)intro_char_table[intro_character_index].text1);

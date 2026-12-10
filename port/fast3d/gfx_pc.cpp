@@ -34,6 +34,7 @@
 #include "texpack.h"    /* D615: HD texture packs */
 #include "envflag.h"
 #include "interpportal.h"   /* D578: portal-scissor replay */
+#include "introcaption.h"   /* D1297: TTF intro location captions */
 
 #include "gfx_pc.h"
 #include "gfx_cc.h"
@@ -7949,6 +7950,8 @@ static void gfx_frame_body(Gfx* commands, bool emit_overlay, Gfx** overlay_io, u
             g_overlay_window_space = false;
             s_overlay_scale = 1.0f;
         }
+        /* D1297: TTF intro title card (window pixels, after HUD DLs). */
+        introCaptionPresent();
     }
     gfx_flush();
     *perf_t1 = perf_t0 ? gfx_perf_now_ns() : 0;

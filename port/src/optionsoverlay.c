@@ -63,6 +63,7 @@ extern MENU current_menu;
 #include "rommod.h"   /* D977: Mod row */
 #include "updatecheck.h"
 #include "moddrop.h"   /* D1046: drop/import notice */
+#include "devmenu.h"   /* D1279: developer F10 page */
 #include "../fast3d/gfx_api.h"
 #ifdef GE_ONLINE
 #include "net/netplay.h"   /* D1250: soft reconnect modal */
@@ -109,7 +110,8 @@ enum { ROW_TOGGLE, ROW_SLIDER, ROW_ENUM, ROW_MSAA, ROW_RES, ROW_ACTION, ROW_FPSC
        ROW_PADSEAT /* D469: which controller seat the pad rows edit */,
        ROW_AUDIODEV /* D470: audio output device (string, cycles Default + enumerated) */,
        ROW_MOD      /* D977: installed mod to boot with (string, cycles None + mods/<name>/mod.json) */,
-       ROW_DISPLAY  /* monitor selector (0 = Auto, 1..N = display index + 1) */ };
+       ROW_DISPLAY, /* monitor selector (0 = Auto, 1..N = display index + 1) */
+       ROW_DEVLEVEL  /* D1279: cycle loadable stage id (dev menu) */ };
 
 /* D346: wording pass -- Nightdive/Turok + PD-port conventions: title-case
  * On/Off, no all-caps value strings. Display-only; config stores 0/1 either way. */
@@ -123,6 +125,7 @@ static const char *const kOrigStyle[] = { "1.1 Honey", "1.2 Solitaire", "1.3 Kis
                                           "2.1 Plenty", "2.2 Galore", "2.3 Domino", "2.4 Goodhead", NULL };
 static int s_padSeat = 0;   /* D469: seat edited by the Controller page rows */
 static const char *const kControlScheme[] = { "Extended", "Original", NULL };   /* D513/D554: display text only (index = stored value) */
+static const char *const kMpMode[]    = { "Auto", "Pads only", "KBM as P1", NULL }; /* D1301 Input.MPMode */
 static const char *const kAimMode[]   = { "Original", "Centered", NULL };   /* D337 */
 static const char *const kGyroMode[]  = { "Off", "Always", "While aiming", "Toggle", NULL };   /* D1048 */
 static const char *const kGyroToggleBtn[] = { "D-pad up", "D-pad down", "D-pad left", "D-pad right", "Left stick click", "Right stick click", NULL };
@@ -143,6 +146,7 @@ static const char *const kCrosshairColor[] = {
 static const char *const kFullscreenMode[] = { "Borderless", "Exclusive", NULL };   /* D511 */
 static const char *const kCrosshairStyle[] = { "Original", "Thin cross", NULL };
 static const char *const kGameplayView[] = { "Original", "Extended", NULL };   /* D468: 0 = N64 area, 1 = everything drawn (PD port) */
+static const char *const kDevDiff[] = { "Agent", "Secret Agent", "00 Agent", "007", NULL };
 /* D186: the sim's own tick pacemaker is hardcoded to the console's native VI
  * rate (60Hz NTSC / 50Hz PAL, port/src/libultra.c) -- Video.FpsCap can only
  * throttle down from there, never past it, and throttling it below 30
@@ -353,6 +357,7 @@ static struct Row rows[] = {
      * (two slots per action, pad-driven capture). */
     { .key="__HdrController", .label="CONTROLLER", .kind=ROW_HEADER },
     { .key="Input.ControlScheme", .label="Control style", .kind=ROW_ENUM, .step=1, .names=kControlScheme },   /* D513 */
+    { .key="Input.MPMode", .label="Split-screen seats", .kind=ROW_ENUM, .step=1, .names=kMpMode }, /* D1301 */
     { .key="Input.PadPreset", .label="Layout presets", .kind=ROW_ENUM, .step=1, .names=kPadPreset, .schemeOnly=1 },
     /* D516: Original shows the game's own styles (the save's, per seat), not the port presets. */
     { .key="Bond.Control", .label="Layout presets", .kind=ROW_ENUM, .step=1, .names=kOrigStyle,
@@ -462,9 +467,12 @@ static struct Row rows[] = {
     { .key="Game.BodiesStay", .label="Bodies stay", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Game.EndlessDeathCam", .label="Endless death camera", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Game.CutContent", .label="MP cut content", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },   /* D979; D1183: + the full roster */
+    { .key="Game.FullMpArsenal", .label="MP full arsenal", .kind=ROW_TOGGLE, .step=1, .names=kOnOff }, /* D1301/D1304/D1305: also on Online + MP setup */
+    { .key="Game.MpDualWield", .label="MP dual-wield", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },   /* D1301 */
     /* D1201: opt-in fixes for original-game limits (Game.QoL*). */
     { .key="Game.QoLExplosionLimit", .label="Raise explosion limit", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     { .key="Game.QoLXluSort", .label="Sort see-through walls", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
+    { .key="Game.QoLSmarterAllies", .label="Smarter allies", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
     /* D1185: the convenience rows (skip intro, mod, all unlocked, mission timer)
      * sit in the same group as the opt-in gameplay toggles (maintainer 2026-10-28). */
     /* D216/Game.SkipIntro: D408 -- with it on, a failed/aborted
@@ -531,6 +539,20 @@ static struct Row rows[] = {
      * first row of every page that has profile-backed rows, on file select only (the old front-end
      * screen's top "Profile" row, D356). */
     { .key="__BondFile", .label="Profile", .kind=ROW_BOND_FILE },
+    /* D1279: developer tools. The hub entry is gated by shownWhen on the
+     * header (Debug.DevMenu / --devmenu / GE_DEVMENU). Content rows are not
+     * re-gated — otherwise the page opens empty with only Back when the hub
+     * listed Dev unconditionally. Rare's "-d" is a separate N64 token. */
+    { .key="__HdrDev", .label="DEV", .kind=ROW_HEADER, .shownWhen="Debug.DevMenu", .shownValue=1 },
+    { .key="Debug.DevMenu", .label="Developer tools", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
+    { .key="__DevLevel", .label="Stage", .kind=ROW_DEVLEVEL },
+    { .key="Debug.DevDiff", .label="Difficulty", .kind=ROW_ENUM, .step=1, .names=kDevDiff },
+    { .key="Debug.DevForce2p", .label="Force 2P load", .kind=ROW_TOGGLE, .step=1, .names=kOnOff },
+    /* Full arsenal unlock is on the in-game MP options screen (D1304). */
+    { .key="__DevLaunch", .label="Load stage (restart)", .kind=ROW_ACTION },
+    { .key="__DevTexAudit", .label="Write texture audit snapshot", .kind=ROW_ACTION },
+    { .key="__DevFullAudit", .label="Full-game audit (tools_pc/fullaudit.ps1)", .kind=ROW_ACTION },
+    SEP_BACK(Dev),
 #ifdef GE_ONLINE
     /* D1067: the co-op "Online" page (GE_ONLINE builds only). Host / Join /
      * Leave are ROW_ACTION rows; the text rows (__NetName/__NetPort/__NetAddr)
@@ -546,7 +568,13 @@ static struct Row rows[] = {
     { .key="__NetHost", .label="Host game", .kind=ROW_ACTION },
     { .key="__NetCoopMission", .label="Co-op mission", .kind=ROW_ACTION },   /* D1092 */
     { .key="__NetCoopDiff", .label="Difficulty", .kind=ROW_ACTION },
-    { .key="__NetCoopStart", .label="Start mission", .kind=ROW_ACTION },
+    /* D1305: when Co-op mission is Off, configure a free MP match from F10. */
+    { .key="__NetMpFullArsenal", .label="Full arsenal", .kind=ROW_ACTION },
+    { .key="__NetMpWeaponSet", .label="Weapon set", .kind=ROW_ACTION },
+    { .key="__NetMpStage", .label="MP stage", .kind=ROW_ACTION },
+    { .key="__NetMpCharHost", .label="Your character", .kind=ROW_ACTION },
+    { .key="__NetMpCharGuest", .label="Guest character", .kind=ROW_ACTION },
+    { .key="__NetCoopStart", .label="Start mission / match", .kind=ROW_ACTION },
     SEP(N2),
     { .key="__NetAddr", .label="Join address", .kind=ROW_ACTION },
     { .key="__NetJoin", .label="Join game", .kind=ROW_ACTION },
@@ -559,6 +587,7 @@ static struct Row rows[] = {
  * Key Bindings). Differs from the physical order so the hub rows stay with Game. */
 static const char *const kRootOrder[] = {
     "__HdrVideo", "__HdrAudio", "__HdrMouse", "__HdrSelPlayerC", "__HdrGame", "__HdrBindings",
+    "__HdrDev",   /* D1279 */
 #ifdef GE_ONLINE
     "__HdrOnline",   /* D1067 */
 #endif
@@ -1222,9 +1251,15 @@ static void overlayUpdateVisible(void)
             s_visN++;
         }
     }
-    if (s_section < 0) {   /* the six pages in PD hub order, then hub-only rows (separator, Restart, Quit) */
-        for (int k = 0; k < NUM_ROOTS; k++)
-            s_visIdx[s_visN++] = optionsRootHeader(k);
+    if (s_section < 0) {   /* pages in PD hub order, then hub-only rows (separator, Restart, Quit) */
+        for (int k = 0; k < NUM_ROOTS; k++) {
+            int hi = optionsRootHeader(k);
+            /* D1279: skip Dev (and any other shownWhen-gated root) while off. */
+            if (hi >= 0 && rows[hi].showPtr && *rows[hi].showPtr != rows[hi].shownValue)
+                continue;
+            if (hi >= 0)
+                s_visIdx[s_visN++] = hi;
+        }
         for (int i = 0; i < NUM_ROWS; i++)
             if (rows[i].hub) s_visIdx[s_visN++] = i;
     }
@@ -1431,6 +1466,7 @@ static void overlayInit(void)
             rows[i].kind == ROW_HEADER || rows[i].kind == ROW_BOND_FILE ||
             rows[i].kind == ROW_PADSEAT || rows[i].kind == ROW_PADBIND || rows[i].kind == ROW_AUDIODEV ||
             rows[i].kind == ROW_MOD || rows[i].kind == ROW_DISPLAY ||
+            rows[i].kind == ROW_DEVLEVEL ||
             watchSettingsFieldForKey(rows[i].key) >= 0) {
             rows[i].found = 1;   /* not config-backed */
             continue;
@@ -1740,9 +1776,11 @@ static void rowSetCommit(struct Row *r, double v, int commit)
     /* D979: cut content folds the extended roster under it (main.c), so a
      * change here re-applies that RAM write too. The stage registry itself
      * rebuilds the next time the stage-select screen opens. */
-    if (strcmp(r->key, "Game.CutContent") == 0) {
-        extern void portExtendedMpRosterApply(void);
-        portExtendedMpRosterApply();
+    if (strcmp(r->key, "Game.CutContent") == 0
+        || strcmp(r->key, "Game.FullMpArsenal") == 0
+        || strcmp(r->key, "Game.MpDualWield") == 0) {
+        extern void mparsenalApply(void);
+        mparsenalApply();
     }
 
     /* Linked aim/turn sensitivity (Input.SensLink, default on): moving either
@@ -1891,6 +1929,11 @@ static void rowAdjust(struct Row *r, int dir)
         sysLogPrintf(LOG_INFO, "optionsoverlay: audio device -> \"%s\"", idx == 0 ? "Default" : audioDeviceName(idx - 1));
         break;
     }
+    case ROW_DEVLEVEL: {
+        if (devmenuEnabled())
+            devmenuCycleLevel(dir >= 0 ? +1 : -1);
+        break;
+    }
     case ROW_MOD: {
         /* D977: cycle None + installed mods; saved now, applied on next launch. */
         int n = rommodListRefresh();
@@ -1932,8 +1975,13 @@ static void rowAdjust(struct Row *r, int dir)
         }
 #ifdef GE_ONLINE
         if (!strncmp(r->key, "__Net", 5)) {   /* D1067: the Online page */
-            if (!strcmp(r->key, "__NetCoopMission")) { netmenuCoopCycle(NETMENU_COOP_MISSION, dir); break; }   /* D1092: left/right cycle */
+            if (!strcmp(r->key, "__NetCoopMission")) { netmenuCoopCycle(NETMENU_COOP_MISSION, dir); break; }   /* D1092 */
             if (!strcmp(r->key, "__NetCoopDiff")) { netmenuCoopCycle(NETMENU_COOP_DIFF, dir); break; }
+            if (!strcmp(r->key, "__NetMpFullArsenal")) { netmenuCoopCycle(NETMENU_MP_FULLARSENAL, dir); break; } /* D1305 */
+            if (!strcmp(r->key, "__NetMpWeaponSet")) { netmenuCoopCycle(NETMENU_MP_WEAPONSET, dir); break; }
+            if (!strcmp(r->key, "__NetMpStage")) { netmenuCoopCycle(NETMENU_MP_STAGE, dir); break; }
+            if (!strcmp(r->key, "__NetMpCharHost")) { netmenuCoopCycle(NETMENU_MP_CHAR_HOST, dir); break; }
+            if (!strcmp(r->key, "__NetMpCharGuest")) { netmenuCoopCycle(NETMENU_MP_CHAR_GUEST, dir); break; }
             if (dir <= 0) break;
             if (!strcmp(r->key, "__NetCoopStart")) {
                 if (netmenuCoopStart() == 0 && s_open) optionsOverlayToggle();   /* launched: close the overlay */
@@ -1954,6 +2002,22 @@ static void rowAdjust(struct Row *r, int dir)
         }
         if (!strcmp(r->key, "__CenterWindow")) {   /* D511: host thread does the SDL call */
             if (dir > 0) videoRequestCenterWindow();
+            break;
+        }
+        if (!strcmp(r->key, "__DevLaunch")) {
+            if (dir > 0) devmenuLaunchSelected();
+            break;
+        }
+        if (!strcmp(r->key, "__DevTexAudit")) {
+            if (dir > 0) devmenuStartTexAudit(420);
+            break;
+        }
+        if (!strcmp(r->key, "__DevFullAudit")) {
+            if (dir > 0)
+                sysLogPrintf(LOG_INFO,
+                             "devmenu: run overnight sweep from repo root: "
+                             "powershell -File tools_pc/fullaudit.ps1 "
+                             "(writes scratch/full-audit-report.txt + .csv; D1286)");
             break;
         }
         /* D293: same exit path as SDL_QUIT / Alt+F4 (video.c), just reachable
@@ -2587,8 +2651,11 @@ static const struct { const char *key; double def; } kResetDefaults[] = {
     { "Game.BodiesStay",    0 },   /* = 0 (D629) */
     { "Game.EndlessDeathCam", 0 }, /* = 0 (D629) */
     { "Game.CutContent", 0 },       /* = 0 (D979) */
+    { "Game.FullMpArsenal", 0 },    /* = 0 (D1301) */
+    { "Game.MpDualWield", 0 },      /* = 0 (D1301) */
     { "Game.QoLExplosionLimit", 0 }, /* = 0 (D1201) */
     { "Game.QoLXluSort", 0 },        /* = 0 (D1202) */
+    { "Game.QoLSmarterAllies", 0 },  /* = 0 (D1307) */
     { "Game.AllUnlocked", 0 },   /* = 0 -- D257's "default ON" note was stale */
     { "Game.HudScale",   100 },  /* = 100 (D226) */
     { "Game.ScreenShakeIntensity", 1 },   /* = portScreenShakeScale (1.0f), D181 */
@@ -3399,6 +3466,11 @@ static void valueText(int i, char *out, int n)
         else if (!strcmp(r->key, "__NetCoopMission")) netmenuCoopText(NETMENU_COOP_MISSION, out, n);
         else if (!strcmp(r->key, "__NetCoopDiff")) netmenuCoopText(NETMENU_COOP_DIFF, out, n);
         else if (!strcmp(r->key, "__NetCoopStart")) netmenuCoopText(NETMENU_COOP_START, out, n);
+        else if (!strcmp(r->key, "__NetMpFullArsenal")) netmenuCoopText(NETMENU_MP_FULLARSENAL, out, n);
+        else if (!strcmp(r->key, "__NetMpWeaponSet")) netmenuCoopText(NETMENU_MP_WEAPONSET, out, n);
+        else if (!strcmp(r->key, "__NetMpStage")) netmenuCoopText(NETMENU_MP_STAGE, out, n);
+        else if (!strcmp(r->key, "__NetMpCharHost")) netmenuCoopText(NETMENU_MP_CHAR_HOST, out, n);
+        else if (!strcmp(r->key, "__NetMpCharGuest")) netmenuCoopText(NETMENU_MP_CHAR_GUEST, out, n);
         else if (n > 0) out[0] = 0;
         return;
     }
@@ -3428,6 +3500,10 @@ static void valueText(int i, char *out, int n)
         } else {
             if (n > 0) out[0] = 0;
         }
+        return;
+    }
+    if (r->kind == ROW_DEVLEVEL) {
+        devmenuLevelLabel(devmenuSelectedIndex(), out, n);
         return;
     }
     if (r->kind == ROW_MOD) {
@@ -4493,8 +4569,18 @@ static const struct { const char *key, *help; } kRowHelp[] = {
     { "Game.BodiesStay", "Bodies never fade away. May cost performance in long levels." },
     { "Game.EndlessDeathCam", "The death replay loops until you press any button." },
     { "Game.CutContent", "Restores the cut MP maps (Statue Park, Cradle) and the full MP character roster." },   /* D979, D1183 */
+    { "Game.FullMpArsenal", "Unlocks themed Weapons packs and outfit variants. Toggle here, on Online Co-op, or on the multiplayer setup screen." }, /* D1301–D1305 */
+    { "__NetMpFullArsenal", "Same as Game.FullMpArsenal — unlocks the themed MP weapon sets for this hosted match." },
+    { "__NetMpWeaponSet", "MP start weapon set (cycles the same list as the multiplayer Weapons menu)." },
+    { "__NetMpStage", "MP stage to launch when Co-op mission is Off (multiplayer)." },
+    { "__NetMpCharHost", "Your character for the hosted MP match." },
+    { "__NetMpCharGuest", "Default character for connected guests." },
+    { "__NetCoopStart", "Start the chosen co-op mission, or (with Co-op mission Off) the MP stage/weapon/character setup above." },
+    { "Game.MpDualWield", "Allows dual-wielding in multiplayer when All Guns is on (N64 locked that to solo)." }, /* D1301 */
+    { "Input.MPMode", "How seats map in split-screen: Auto (one pad = KBM P1 + pad P2), Pads only, or always KBM as P1." }, /* D1301 */
     { "Game.QoLExplosionLimit", "Explosions are no longer skipped in heavy firefights. Applies from the next level." },   /* D1201 */
     { "Game.QoLXluSort", "Nearer see-through railings and grates draw over farther ones, fixing the original's overlap order." },   /* D1202 */
+    { "Game.QoLSmarterAllies", "Allies take less damage (still flinch), dodge when shot at, and other guards sometimes sidestep near misses." },   /* D1307 */
     { "Mod.XblaHd", "Experimental: HD art from your own XBLA dump." },   /* D1161 */
     { "Mod.XblaChars", "Experimental; needs XBLA HD textures on." },   /* D1161 */
     { "Mod.XblaGuns", "Experimental HD weapons; needs XBLA HD textures on." },   /* D1161 */

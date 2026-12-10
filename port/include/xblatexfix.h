@@ -17,4 +17,13 @@ void xbtfBleedCutout(uint8_t *rgba, uint32_t w, uint32_t h);
  * in the blended pass (beanTexBlendedOnly :4510). Returns 1 if it keyed. */
 int xbtfKeyStencil(uint8_t *rgba, int32_t w, int32_t h);
 
+/* XBLA attract / level icons / prop cut-outs paint outside art as ~#01FF00
+ * chroma. The 360 path keyed that to transparent (D1243/D1245 barrel;
+ * D1259 menu icons; D1260 prop pictures). Soft threshold catches the fringe. */
+void xbtfKeyAttractChroma(uint8_t *rgba, int32_t w, int32_t h);
+
+/* In-place vertical flip (rows top-first <-> bottom-first). Matches xbla.c
+ * xbOrient bit0 / gebean.c:4301 / xbla_match orient 1 for files/texture. */
+void xbtfFlipVertical(uint8_t *rgba, int32_t w, int32_t h);
+
 #endif

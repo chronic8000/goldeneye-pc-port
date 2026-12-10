@@ -919,8 +919,8 @@ void write_playerrank_to_buffer(char *buffer, s32 playernum)
 {
     s32 scenario;
     s32 count;
-    s32 scores[4];
-    s32 players[4];
+    s32 scores[MAX_PLAYER_COUNT];
+    s32 players[MAX_PLAYER_COUNT];
     s32 tmp;
     s32 i;
     s32 j;

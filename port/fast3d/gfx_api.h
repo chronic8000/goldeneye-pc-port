@@ -39,6 +39,8 @@ extern bool gfx_detail_textures_enabled;
 
 void gfx_init(const struct GfxInitSettings *settings);
 void gfx_destroy(void);
+/* D1297: blit a host RGBA32 image in window pixels (top-left origin). */
+void gfx_overlay_blit_rgba(const uint8_t *rgba, int tw, int th, int x, int y, int dw, int dh);
 struct GfxRenderingAPI* gfx_get_current_rendering_api(void);
 void gfx_start_frame(void);
 void gfx_run(Gfx* commands);

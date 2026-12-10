@@ -30,8 +30,8 @@
  * never includes this header and references none of these names.
  */
 
-#define NET_PLAYER_CAPACITY   4   /* == MAX_PLAYER_COUNT (src/bondconstants.h) */
-#define MAX_LOCAL_VIEW_COUNT  1   /* v1: one local view per machine */
+#define NET_PLAYER_CAPACITY   MAX_PLAYER_COUNT   /* D1301: 8 under PORT */
+#define MAX_LOCAL_VIEW_COUNT  1   /* one local view per machine; remotes in-world */
 
 #define PLAYERCOUNT()         (getPlayerCount())
 #define PLAYER_IS_ANTI(plr)   ((plr) != NULL && (plr) != g_playerPointers[0])

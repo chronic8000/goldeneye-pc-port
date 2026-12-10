@@ -74,26 +74,20 @@ static int picFrom(const struct XbTex *t, const struct XbTex *src, int32_t paint
     }
     /* Dab gebean.c: the bleed at decode (:4299), then the key at bind (:4754) */
     xbtfBleedCutout(px, (uint32_t)t->w, (uint32_t)t->h);
+    xbtfKeyAttractChroma(px, t->w, t->h);
     if (paint >= 0)
         for (q = 0; q < (size_t)t->w * (size_t)t->h; q++) {
             px[4 * q + 0] = (uint8_t)(paint >> 16);
             px[4 * q + 1] = (uint8_t)(paint >> 8);
             px[4 * q + 2] = (uint8_t)paint;
         }
+    /* Dab only keys blended-only pictures. D1292's opaque KeyStencil + soft-key
+     * punched holes in dark rock/metal/corridor art across every HD stage
+     * (D1295); keep stencil to the blended-only path. */
     if (blendedOnly)
         out->keyed = xbtfKeyStencil(px, (int32_t)t->w, (int32_t)t->h);
-    if (flip) {
-        /* gebean.c:4301: bottom row first */
-        size_t row = (size_t)t->w * 4;
-        for (y = 0; y < t->h / 2; y++) {
-            uint8_t *ra = px + (size_t)y * row, *rb = px + (size_t)(t->h - 1 - y) * row;
-            for (x = 0; x < (int)row; x++) {
-                const uint8_t tmp = ra[x];
-                ra[x] = rb[x];
-                rb[x] = tmp;
-            }
-        }
-    }
+    if (flip)
+        xbtfFlipVertical(px, t->w, t->h);
 
     n = (size_t)t->w * (size_t)t->h;
     for (q = 0; q < n; q++)
@@ -112,6 +106,36 @@ static int picFrom(const struct XbTex *t, const struct XbTex *src, int32_t paint
     }
     out->edgeFirst = (int)(first / (uint32_t)t->w);
     out->edgeLast = (int)(last / (uint32_t)t->w);
+
+    /* D1296: only soft-key *nearly solid black* opaque cards (mean < 16 and
+     * ≥90% lum<32). Safe across stages — dark rock/metal (mean 35–80) untouched.
+     * Wider D1292 gate punched holes game-wide and was reverted in D1295. */
+    {
+        size_t dark = 0;
+        unsigned long lumSum = 0;
+
+        for (q = 0; q < n; q++) {
+            const unsigned lum = ((unsigned)px[4 * q] + px[4 * q + 1] + px[4 * q + 2]) / 3u;
+
+            lumSum += lum;
+            if (lum < 32u)
+                dark++;
+        }
+        if (GE_ENVFLAG("GE_XBROOMLOG"))
+            sysLogPrintf(LOG_NOTE, "xblapics: %dx%d cls=%d meanlum=%lu dark=%lu/%lu keyed=%d",
+                         t->w, t->h, (int)out->cls, n ? lumSum / (unsigned long)n : 0ul,
+                         (unsigned long)dark, (unsigned long)n, out->keyed);
+        if (out->cls == XBLAPIC_OPAQUE && n > 0 && lumSum / n < 16u && dark * 10 >= n * 9) {
+            for (q = 0; q < n; q++) {
+                px[4 * q + 0] = px[4 * q + 1] = px[4 * q + 2] = 0;
+                px[4 * q + 3] = 0;
+            }
+            out->cls = XBLAPIC_BLEND;
+            out->keyed = 1;
+            if (GE_ENVFLAG("GE_XBROOMLOG"))
+                sysLogPrintf(LOG_NOTE, "xblapics: soft-keyed solid-black opaque %dx%d (D1296)", t->w, t->h);
+        }
+    }
 
     return standFromPixels(px, t->w, t->h, out);
 }

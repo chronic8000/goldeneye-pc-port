@@ -504,6 +504,17 @@ const char *sysArgAt(int i)
     return g_argv[i];
 }
 
+/* D1279: optional argv tail for the next sysRelaunchSelf (dev menu level jump). */
+static char s_relaunchArgOverride[384];
+
+int sysRelaunchWithArgs(const char *argsAfterExe)
+{
+    if (!argsAfterExe)
+        argsAfterExe = "";
+    snprintf(s_relaunchArgOverride, sizeof(s_relaunchArgOverride), "%s", argsAfterExe);
+    return 0;
+}
+
 /* D443: relaunch this executable with the original argv (same cwd -- a child
  * inherits it). Called ONLY from the atexit handler, i.e. after the D344
  * orderly quit has parked the render thread and the config/eeprom are saved.
@@ -511,21 +522,39 @@ const char *sysArgAt(int i)
 int sysRelaunchSelf(void)
 {
 #ifdef _WIN32
-    char exe[MAX_PATH * 2];
-    DWORD n = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe));
-    if (n == 0 || n >= sizeof(exe)) return -1;
-    /* GetCommandLineA is the exact original (already-quoted) command line. */
-    const char *cl = GetCommandLineA();
-    if (!cl) return -1;
-    char *cmd = _strdup(cl);
-    if (!cmd) return -1;
-    STARTUPINFOA si;
+    /* D1232: wide path + GetCommandLineW so non-ASCII install folders relaunch. */
+    WCHAR wexe[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(NULL, wexe, (DWORD)(sizeof(wexe) / sizeof(wexe[0])));
+    if (n == 0 || n >= (DWORD)(sizeof(wexe) / sizeof(wexe[0]))) return -1;
+    WCHAR *cmd;
+    size_t len;
+    STARTUPINFOW si;
     PROCESS_INFORMATION pi;
+    BOOL ok;
+
+    if (s_relaunchArgOverride[0]) {
+        WCHAR wargs[384];
+        if (MultiByteToWideChar(CP_UTF8, 0, s_relaunchArgOverride, -1, wargs,
+                                (int)(sizeof(wargs) / sizeof(wargs[0]))) <= 0)
+            return -1;
+        len = wcslen(wexe) + wcslen(wargs) + 8;
+        cmd = (WCHAR *)malloc((len + 4) * sizeof(WCHAR));
+        if (!cmd) return -1;
+        _snwprintf(cmd, len + 4, L"\"%ls\" %ls", wexe, wargs);
+    } else {
+        WCHAR *cl = GetCommandLineW();
+        if (!cl) return -1;
+        len = wcslen(cl) + 1;
+        cmd = (WCHAR *)malloc(len * sizeof(WCHAR));
+        if (!cmd) return -1;
+        memcpy(cmd, cl, len * sizeof(WCHAR));
+    }
     memset(&si, 0, sizeof(si));
     memset(&pi, 0, sizeof(pi));
     si.cb = sizeof(si);
-    BOOL ok = CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    ok = CreateProcessW(wexe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
     free(cmd);
+    s_relaunchArgOverride[0] = 0;
     if (!ok) return -1;
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
@@ -539,9 +568,22 @@ int sysRelaunchSelf(void)
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
-        execv(path, g_argv);
+        if (s_relaunchArgOverride[0]) {
+            char *nargv[64];
+            int i, na = 0;
+            char buf[384];
+            snprintf(buf, sizeof(buf), "%s", s_relaunchArgOverride);
+            nargv[na++] = (char *)path;
+            for (char *tok = strtok(buf, " \t"); tok && na < 63; tok = strtok(NULL, " \t"))
+                nargv[na++] = tok;
+            nargv[na] = NULL;
+            execv(path, nargv);
+        } else {
+            execv(path, g_argv);
+        }
         _exit(127);
     }
+    s_relaunchArgOverride[0] = 0;
     return 0;
 #endif
 }
@@ -566,6 +608,29 @@ const char *sysArgGetString(const char *arg)
     return NULL;
 }
 
+/* Port-only argv flags must NOT enter the N64 token string: tokenFind() is a
+ * prefix match, so a mistyped "-devmenu" would falsely match Rare's "-d"
+ * Indy debug switch (D1279). Bare "-d" is intentional and is kept. Keep
+ * N64/debug stage tokens (-level_, -hard, -m*, -devstage, …). */
+static int sysArgIsPortOnlyToken(const char *a)
+{
+    static const char *const kSkip[] = {
+        "-devmenu", "--devmenu",   /* port F10 DEV page; -devmenu legacy alias */
+        "-fresh", "--fresh",
+        "-h", "--help", "--version",
+        "-n64preset", "--n64preset",
+        "-portpreset", "--portpreset",
+        "--mod",
+        NULL
+    };
+    int i;
+    if (!a) return 0;
+    for (i = 0; kSkip[i]; i++)
+        if (strcmp(a, kSkip[i]) == 0)
+            return 1;
+    return 0;
+}
+
 const char *sysGetTokenString(void)
 {
     /* The N64 build reads a "token string" of debug switches (-level_XX,
@@ -580,7 +645,14 @@ const char *sysGetTokenString(void)
         size_t n = 0;
         buf[0] = '\0';
         for (int i = 1; i < g_argc && g_argv[i]; ++i) {
-            size_t len = strlen(g_argv[i]);
+            size_t len;
+            if (sysArgIsPortOnlyToken(g_argv[i])) {
+                /* --mod takes a following name; skip that too. */
+                if (strcmp(g_argv[i], "--mod") == 0 && i + 1 < g_argc && g_argv[i + 1])
+                    i++;
+                continue;
+            }
+            len = strlen(g_argv[i]);
             if (n + len + 2 >= sizeof(buf))
                 break;
             if (n)
@@ -614,15 +686,35 @@ void sysCpuRelax(void)
 
 static char exeDir[512] = ".";
 
+#if defined(PLATFORM_WINDOWS)
+/* D1232: GetModuleFileNameA yields ACP bytes; rcSpawn decodes as UTF-8 and
+ * fails before CreateProcessW when the path has non-ASCII. Return UTF-8. */
+static int sysExePathUtf8(char *out, size_t outsz)
+{
+    WCHAR wpath[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(NULL, wpath, (DWORD)(sizeof(wpath) / sizeof(wpath[0])));
+    int need;
+    if (n == 0 || n >= (DWORD)(sizeof(wpath) / sizeof(wpath[0])))
+        return 0;
+    need = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, NULL, 0, NULL, NULL);
+    if (need <= 0 || (size_t)need > outsz)
+        return 0;
+    return WideCharToMultiByte(CP_UTF8, 0, wpath, -1, out, (int)outsz, NULL, NULL) > 0;
+}
+#endif
+
 const char *sysGetExeDir(void)
 {
 #if defined(PLATFORM_WINDOWS)
     if (exeDir[0] == '.' && exeDir[1] == 0) {
-        DWORD n = GetModuleFileNameA(NULL, exeDir, sizeof(exeDir) - 1);
-        if (n) {
-            char *slash = strrchr(exeDir, '\\');
+        char full[1024];
+        if (sysExePathUtf8(full, sizeof(full))) {
+            char *slash = strrchr(full, '\\');
+            if (!slash)
+                slash = strrchr(full, '/');
             if (slash)
                 *slash = 0;
+            snprintf(exeDir, sizeof(exeDir), "%s", full);
         }
     }
 #else
@@ -670,13 +762,14 @@ const char *sysResolvePath(const char *path)
 #if defined(PLATFORM_WINDOWS)
     static char exedir[1024] = "";
     if (!exedir[0]) {
-        DWORD n = GetModuleFileNameA(NULL, exedir, sizeof(exedir) - 1);
-        if (n) {
-            char *slash = strrchr(exedir, '\\');
+        char full[1024];
+        if (sysExePathUtf8(full, sizeof(full))) {
+            char *slash = strrchr(full, '\\');
+            if (!slash)
+                slash = strrchr(full, '/');
             if (slash)
                 *slash = 0;
-        } else {
-            exedir[0] = 0;
+            snprintf(exedir, sizeof(exedir), "%s", full);
         }
     }
 #endif

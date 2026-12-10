@@ -69,6 +69,7 @@ extern void *bullet_spark_create(coord3d *pos, s32 count, f32 size, s16 room);
 extern PropRecord *chrSpawnAtCoord(s32 bodynum, s32 headnum, coord3d *pos, StandTile *stan,
                                    f32 angle, AIListRecord *ailist, s32 spawnflags);
 extern PropRecord *chrGiveWeapon(ChrRecord *self, s32 PropID, ITEM_IDS ItemID, s32 flags);
+extern PropRecord *chrGetEquippedWeaponProp(ChrRecord *self, GUNHAND hand);
 
 /* ------------------------------------------------------------------ */
 /* D1077 H8                                                            */
@@ -92,9 +93,10 @@ int netCoopClientNoChrDamage(void)
 
 enum {
     F_POS = 0, F_HEAD, F_TILE, F_ROOM, F_ACT, F_FLAGS, F_ANIM, F_AFLAGS,
-    F_FRAME, F_SPEED, F_END, F_HEALTH, F_BODY, F_EVSEQ, F_EV, NC_NFIELDS
+    F_FRAME, F_SPEED, F_END, F_HEALTH, F_WEAP, F_BODY, F_EVSEQ, F_EV, NC_NFIELDS
 };
-static const u8 s_sizes[NC_NFIELDS] = { 12, 2, 2, 1, 1, 4, 2, 1, 2, 4, 2, 2, 2, 1, 3 };
+/* F_WEAP: itemR, itemL, propR u16, propL u16 — real held weapons (D1256; was KF7 stand-in). */
+static const u8 s_sizes[NC_NFIELDS] = { 12, 2, 2, 1, 1, 4, 2, 1, 2, 4, 2, 2, 6, 2, 1, 3 };
 static u8 s_off[NC_NFIELDS];
 static NetEntSchema s_schema;
 static int s_schemaOk = 0;
@@ -258,6 +260,24 @@ static void ncWriteState(u8 *st, ChrRecord *c, struct ncHostMem *hm)
     if (c->weapons_held[GUNLEFT] != NULL) held |= 2;
     st[s_off[F_HEALTH]] = health;
     st[s_off[F_HEALTH] + 1] = held;
+    {
+        /* D1256: real ITEM + PROP ids so the client does not KF7-stand-in. */
+        PropRecord *pr = chrGetEquippedWeaponProp(c, GUNRIGHT);
+        PropRecord *pl = chrGetEquippedWeaponProp(c, GUNLEFT);
+        u8 *wp = st + s_off[F_WEAP];
+        wp[0] = 0;
+        wp[1] = 0;
+        wr16(wp + 2, 0);
+        wr16(wp + 4, 0);
+        if (pr && pr->weapon) {
+            wp[0] = (u8)pr->weapon->weaponnum;
+            wr16(wp + 2, (u32)(u16)pr->weapon->obj);
+        }
+        if (pl && pl->weapon) {
+            wp[1] = (u8)pl->weapon->weaponnum;
+            wr16(wp + 4, (u32)(u16)pl->weapon->obj);
+        }
+    }
     st[s_off[F_BODY]] = (u8)c->bodynum;
     st[s_off[F_BODY] + 1] = (u8)c->headnum;
 
@@ -539,20 +559,37 @@ static int ncAnimValid(u16 id)
     return a->unk04 >= 1 && a->unk04 < 4096;
 }
 
-/* D1252: host encodes held-hand presence bits but the client never created the
- * weapon props. Reinforcements from ncSpawnUnknown had none; setup guards whose
- * local AI equip path never ran (client is a puppet) also stayed empty-handed.
- * Mate screenshots + NETSNAP fire=0. Until the wire carries the real ITEM id,
- * equip a KF7 Soviet stand-in so the body holds *something* and muzzle flash
- * can run. Left-hand flag matches the clone path (0x10000000). */
-static void ncEnsureHeldWeapons(ChrRecord *c, u8 held)
+/* D1252 / D1256: create/replace held weapon props from the wire. D1252 only
+ * had presence bits + a KF7 stand-in; F_WEAP now carries ITEM + PROP. Left-hand
+ * flag matches the clone path (0x10000000). */
+static void ncEnsureHeldWeapons(ChrRecord *c, u8 held, const u8 *weap)
 {
+    int hand;
     if (c == NULL)
         return;
-    if ((held & 1) && c->weapons_held[GUNRIGHT] == NULL)
-        (void)chrGiveWeapon(c, PROP_CHRKALASH, ITEM_AK47, 0);
-    if ((held & 2) && c->weapons_held[GUNLEFT] == NULL)
-        (void)chrGiveWeapon(c, PROP_CHRKALASH, ITEM_AK47, 0x10000000);
+    for (hand = 0; hand < 2; hand++) {
+        u8 bit = (u8)(hand == GUNRIGHT ? 1 : 2);
+        u8 item = weap ? weap[hand] : 0;
+        u16 prop = weap ? (u16)rd16(weap + 2 + hand * 2) : 0;
+        s32 flags = (hand == GUNLEFT) ? 0x10000000 : 0;
+        PropRecord *have = chrGetEquippedWeaponProp(c, (GUNHAND)hand);
+
+        if (!(held & bit) && item == 0)
+            continue;
+        if (item == 0) {
+            /* presence bit only (old peer): KF7 stand-in */
+            item = (u8)ITEM_AK47;
+            prop = (u16)PROP_CHRKALASH;
+        }
+        if ((u32)item > (u32)ITEM_IDS_MAX)
+            item = (u8)ITEM_AK47;
+        if (prop == 0)
+            prop = (u16)PROP_CHRKALASH;
+        if (have && have->weapon && (u8)have->weapon->weaponnum == item)
+            continue;
+        if (have == NULL)
+            (void)chrGiveWeapon(c, (s32)prop, (ITEM_IDS)item, flags);
+    }
 }
 
 static void ncApplyEvents(ChrRecord *c, u8 ev)
@@ -647,7 +684,7 @@ static int ncSpawnUnknown(int chrnum, const NetEnt *e)
         return -1;
     }
     prop->chr->chrnum = (s16)chrnum;
-    ncEnsureHeldWeapons(prop->chr, st[s_off[F_HEALTH] + 1]);
+    ncEnsureHeldWeapons(prop->chr, st[s_off[F_HEALTH] + 1], st + s_off[F_WEAP]);
     for (i = 0; i < g_NumChrSlots; i++) {
         if (&g_ChrSlots[i] == prop->chr) {
             s_cliSpawned++;
@@ -694,7 +731,7 @@ static void ncApplyOne(ChrRecord *c, const NetEnt *lo, const NetEnt *hi, f32 t)
         cm->hiddenDrop = drop;
     }
     c->fadealpha = st[s_off[F_FLAGS] + 3];
-    ncEnsureHeldWeapons(c, st[s_off[F_HEALTH] + 1]);
+    ncEnsureHeldWeapons(c, st[s_off[F_HEALTH] + 1], st + s_off[F_WEAP]);
 
     if (act < ACT_TYPE_MAX && (u8)c->actiontype != act) {
         /* the action union is per-action state the client never builds: zero it.

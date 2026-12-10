@@ -42,6 +42,7 @@ void  portXblaRoomsSetRuntime(int stage, int roomcount, float meshdiag);
  * triangles with the stand-in of each picture, copied; num = 0 drops them. */
 struct XbmTri;
 void  xblaBackdropSetRuntime(int stage, const struct XbmTri *tris, int num, void *const *stand);
+void  portXblaBackdropAuditSnapshot(int *kept, int *drawn, int *skipUv, int *skipS16);
 
 #ifdef __cplusplus
 }

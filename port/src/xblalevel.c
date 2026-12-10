@@ -18,6 +18,12 @@ extern void *calloc(size_t n, size_t size);
 extern void *realloc(void *ptr, size_t size);
 extern void free(void *ptr);
 extern float roundf(float);
+extern float fabsf(float);
+extern int atoi(const char *s);
+extern char *getenv(const char *name);
+
+/* D1293: materials culled/moved as sky cards last takeBackdrop (game logs). */
+int xblvSkyCardCullCount;
 
 /* gebean.h:240 GEBEAN_MAXMATS: Dab's picture-index arrays are this big */
 #define XBLV_MAXMATS 256
@@ -38,15 +44,55 @@ static int32_t xblv_clamp_s16(float f, int16_t *out)
     return 1;
 }
 
+#define XBLV_VS_MAX 256.0f
+
+/* D1263/D1265: same shared vtx scale the room writer uses (xblalevelgame.c). */
+static float xblv_stage_vs(const struct XbmTri *tris, int32_t num, const struct XblvFile *f,
+                           const int32_t *listlen)
+{
+    float stageVs = 0.0f;
+    int stageVsSet = 0;
+    const char *cap = getenv("GE_XBVSMAX");
+    const float vsmax = cap ? (float)atoi(cap) : XBLV_VS_MAX;
+
+    if (getenv("GE_XBNOVSCALE"))
+        return 1.0f;
+    for (int32_t r = 1; r < f->nrooms; r++) {
+        float maxabs = 1.0f, vs = 1.0f;
+
+        if (!listlen || listlen[r] == 0)
+            continue;
+        for (int32_t t = 0; t < num; t++) {
+            if (tris[t].room != (uint16_t)r)
+                continue;
+            for (int32_t v3 = 0; v3 < 3; v3++)
+                for (int32_t k3 = 0; k3 < 3; k3++) {
+                    const float a = fabsf(tris[t].pos[v3][k3] - f->pos[r][k3]) + 3.0f;
+
+                    if (a > maxabs)
+                        maxabs = a;
+                }
+        }
+        while (vs < XBLV_VS_MAX && vs * 2.0f <= vsmax && maxabs * vs * 2.0f < 32000.0f)
+            vs *= 2.0f;
+        if (!stageVsSet) {
+            stageVs = vs;
+            stageVsSet = 1;
+        } else if (vs < stageVs)
+            stageVs = vs;
+    }
+    return stageVsSet ? stageVs : 1.0f;
+}
+
 /* == gebeanstage.c:1029 triFitsRoom: every corner within a Vtx's reach
- * (s16 offset) of the room's position */
-static int32_t xblv_tri_fits_room(const struct XbmTri *tri, int32_t r, const float roompos[3])
+ * (s16 offset) of the room's position. D1270: scale matches xblLeafWrite (vs). */
+static int32_t xblv_tri_fits_room(const struct XbmTri *tri, int32_t r, const float roompos[3], float vs)
 {
     for (int32_t k = 0; k < 3; k++) {
         for (int32_t j = 0; j < 3; j++) {
             int16_t v;
 
-            if (!xblv_clamp_s16(tri->pos[k][j] - roompos[j], &v))
+            if (!xblv_clamp_s16((tri->pos[k][j] - roompos[j]) * vs, &v))
                 return 0;
         }
     }
@@ -171,25 +217,46 @@ int32_t xblvTakeBackdrop(struct XbmTri *tris, int32_t num, const struct XblvFile
     float mx[2] = { -1e30f, -1e30f };
     int32_t *total = calloc(XBLV_MAXMATS, sizeof(int32_t));
     int32_t *outside = calloc(XBLV_MAXMATS, sizeof(int32_t));
+    int32_t *tallAll = calloc(XBLV_MAXMATS, sizeof(int32_t));
     float (*reach)[4] = calloc(XBLV_MAXMATS, sizeof(*reach));
+    float *ymin = calloc(XBLV_MAXMATS, sizeof(float));
+    float *ymax = calloc(XBLV_MAXMATS, sizeof(float));
+    float *xzmin = calloc(XBLV_MAXMATS, sizeof(float));
+    float *area = calloc((size_t)f->nrooms, sizeof(float));
+    float *sorted = calloc((size_t)f->nrooms, sizeof(float));
+    uint8_t *useRoom = calloc((size_t)f->nrooms, 1);
     uint8_t *isbackdrop = calloc(XBLV_MAXMATS, 1);
-    int32_t kept = 0;
-    float size;
+    int32_t kept = 0, nSkyCard = 0, nA = 0, r, i, j;
+    float size, median = 0.0f, terrainY = -1e30f;
 
-    if (!total || !outside || !reach || !isbackdrop) {
+    if (!total || !outside || !tallAll || !reach || !ymin || !ymax || !xzmin || !isbackdrop) {
         free(total);
         free(outside);
+        free(tallAll);
         free(reach);
+        free(ymin);
+        free(ymax);
+        free(xzmin);
+        free(area);
+        free(sorted);
+        free(useRoom);
         free(isbackdrop);
         return num;   /* Dab's early return: c unchanged */
     }
 
-    for (int32_t t = 0; t < XBLV_MAXMATS; t++) {
-        reach[t][0] = reach[t][1] = 1e30f;
-        reach[t][2] = reach[t][3] = -1e30f;
+    for (i = 0; i < XBLV_MAXMATS; i++) {
+        reach[i][0] = reach[i][1] = 1e30f;
+        reach[i][2] = reach[i][3] = -1e30f;
+        ymin[i] = 1e30f;
+        ymax[i] = -1e30f;
+        xzmin[i] = 1e30f;
     }
 
-    for (int32_t r = 1; r < f->nrooms; r++) {
+    /* Dab plan envelope = every room (including mega parcels). Changing that
+     * moves legitimate outdoor mesh to the backdrop. D1296 sky-plate drop
+     * instead uses terrainY from non-mega rooms so floaters above ordinary
+     * roofs are recognized even when a mega room owns the whole XZ plan. */
+    for (r = 1; r < f->nrooms; r++) {
         if (f->bbmin[r][0] < mn[0])
             mn[0] = f->bbmin[r][0];
         if (f->bbmin[r][2] < mn[1])
@@ -199,68 +266,170 @@ int32_t xblvTakeBackdrop(struct XbmTri *tris, int32_t num, const struct XblvFile
         if (f->bbmax[r][2] > mx[1])
             mx[1] = f->bbmax[r][2];
     }
+    if (area && sorted && useRoom) {
+        for (r = 1; r < f->nrooms; r++) {
+            const float w = f->bbmax[r][0] - f->bbmin[r][0];
+            const float d = f->bbmax[r][2] - f->bbmin[r][2];
 
-    for (int32_t t = 0; t < num; t++) {
-        const struct XbmTri *tri = &tris[t];
+            if (w > 0.0f && d > 0.0f) {
+                area[r] = w * d;
+                sorted[nA++] = area[r];
+            }
+        }
+        for (i = 1; i < nA; i++) {
+            const float v = sorted[i];
+
+            for (j = i; j > 0 && sorted[j - 1] > v; j--)
+                sorted[j] = sorted[j - 1];
+            sorted[j] = v;
+        }
+        if (nA > 0)
+            median = sorted[nA / 2];
+        for (r = 1; r < f->nrooms; r++) {
+            useRoom[r] = area[r] > 0.0f && !(median > 0.0f && area[r] > median * 8.0f);
+            if (useRoom[r] && f->bbmax[r][1] > terrainY)
+                terrainY = f->bbmax[r][1];
+        }
+    }
+    if (!(terrainY > -1e29f)) {
+        for (r = 1; r < f->nrooms; r++) {
+            if (f->bbmax[r][1] > terrainY)
+                terrainY = f->bbmax[r][1];
+        }
+    }
+
+    for (i = 0; i < num; i++) {
+        const struct XbmTri *tri = &tris[i];
         int32_t over = 0;
+        float triYmin = 1e30f, triYmax = -1e30f;
+        float triXmin = 1e30f, triXmax = -1e30f, triZmin = 1e30f, triZmax = -1e30f;
 
         if (tri->tex < 0 || tri->tex >= XBLV_MAXMATS)
             continue;
 
-        for (int32_t k = 0; k < 3; k++) {
-            over |= tri->pos[k][0] >= mn[0] && tri->pos[k][0] <= mx[0]
-                && tri->pos[k][2] >= mn[1] && tri->pos[k][2] <= mx[1];
+        for (j = 0; j < 3; j++) {
+            over |= tri->pos[j][0] >= mn[0] && tri->pos[j][0] <= mx[0]
+                && tri->pos[j][2] >= mn[1] && tri->pos[j][2] <= mx[1];
+            if (tri->pos[j][1] < triYmin)
+                triYmin = tri->pos[j][1];
+            if (tri->pos[j][1] > triYmax)
+                triYmax = tri->pos[j][1];
+            if (tri->pos[j][0] < triXmin)
+                triXmin = tri->pos[j][0];
+            if (tri->pos[j][0] > triXmax)
+                triXmax = tri->pos[j][0];
+            if (tri->pos[j][2] < triZmin)
+                triZmin = tri->pos[j][2];
+            if (tri->pos[j][2] > triZmax)
+                triZmax = tri->pos[j][2];
+            if (tri->pos[j][1] < ymin[tri->tex])
+                ymin[tri->tex] = tri->pos[j][1];
+            if (tri->pos[j][1] > ymax[tri->tex])
+                ymax[tri->tex] = tri->pos[j][1];
         }
 
         total[tri->tex]++;
         outside[tri->tex] += !over;
+        {
+            const float ySpan = triYmax - triYmin;
+            const float xz = (triXmax - triXmin) > (triZmax - triZmin)
+                ? (triXmax - triXmin) : (triZmax - triZmin);
 
-        for (int32_t k = 0; k < 3; k++) {
-            if (tri->pos[k][0] < reach[tri->tex][0])
-                reach[tri->tex][0] = tri->pos[k][0];
-            if (tri->pos[k][2] < reach[tri->tex][1])
-                reach[tri->tex][1] = tri->pos[k][2];
-            if (tri->pos[k][0] > reach[tri->tex][2])
-                reach[tri->tex][2] = tri->pos[k][0];
-            if (tri->pos[k][2] > reach[tri->tex][3])
-                reach[tri->tex][3] = tri->pos[k][2];
+            if (ySpan > 150.0f && xz < 25.0f && ySpan > xz * 8.0f)
+                tallAll[tri->tex]++;
+            if (xz < xzmin[tri->tex])
+                xzmin[tri->tex] = xz;
+        }
+
+        for (j = 0; j < 3; j++) {
+            if (tri->pos[j][0] < reach[tri->tex][0])
+                reach[tri->tex][0] = tri->pos[j][0];
+            if (tri->pos[j][2] < reach[tri->tex][1])
+                reach[tri->tex][1] = tri->pos[j][2];
+            if (tri->pos[j][0] > reach[tri->tex][2])
+                reach[tri->tex][2] = tri->pos[j][0];
+            if (tri->pos[j][2] > reach[tri->tex][3])
+                reach[tri->tex][3] = tri->pos[j][2];
         }
     }
 
     size = (mx[0] - mn[0]) > (mx[1] - mn[1]) ? mx[0] - mn[0] : mx[1] - mn[1];
 
-    for (int32_t t = 0; t < XBLV_MAXMATS; t++) {
-        const float low = (mn[0] - reach[t][0]) > (mn[1] - reach[t][1]) ? mn[0] - reach[t][0] : mn[1] - reach[t][1];
-        const float high = (reach[t][2] - mx[0]) > (reach[t][3] - mx[1]) ? reach[t][2] - mx[0] : reach[t][3] - mx[1];
+    for (i = 0; i < XBLV_MAXMATS; i++) {
+        const float low = (mn[0] - reach[i][0]) > (mn[1] - reach[i][1]) ? mn[0] - reach[i][0] : mn[1] - reach[i][1];
+        const float high = (reach[i][2] - mx[0]) > (reach[i][3] - mx[1]) ? reach[i][2] - mx[0] : reach[i][3] - mx[1];
         const float past = low > high ? low : high;
+        const float ySpan = ymax[i] - ymin[i];
+        const float xSpan = reach[i][2] - reach[i][0];
+        const float zSpan = reach[i][3] - reach[i][1];
+        const float xzSpan = xSpan > zSpan ? xSpan : zSpan;
+        const float thick = ySpan < (xSpan < zSpan ? xSpan : zSpan)
+            ? ySpan : (xSpan < zSpan ? xSpan : zSpan);
+        const float face = ySpan > xzSpan ? ySpan : xzSpan;
+        const int32_t dabOut = total[i] > 0 && (outside[i] == total[i]
+                || (outside[i] * 2 >= total[i] && past > size / 3.0f));
+        /* D1298: drop sky / fog / walk-through sheets globally (do not move to
+         * backdrop — they still draw as black slabs). Material AABB only; Dab
+         * plan-outside never fires inside mega-room outdoor stages. Caps raised
+         * vs D1296 so residual curtains/plates across all HD stages are hit. */
+        {
+            const float thinHoriz = xSpan < zSpan ? xSpan : zSpan;
+            const float wideHoriz = xSpan > zSpan ? xSpan : zSpan;
+            const int32_t skyPillar = total[i] > 0 && total[i] <= 128
+                && ySpan > 160.0f && xzSpan < 50.0f && ySpan > xzSpan * 5.0f;
+            const int32_t skyFlat = total[i] > 0 && total[i] <= 128
+                && ySpan < 50.0f && xzSpan > 50.0f && xzSpan < 8000.0f
+                && ymin[i] > 80.0f;   /* elevated flats; ground planes excluded by ymin */
+            const int32_t skyPlate = total[i] > 0 && total[i] <= 192
+                && thick < 60.0f && face > 100.0f
+                && terrainY > -1e29f && ymin[i] > terrainY - 120.0f;
+            /* Vertical fog/sky curtain: thin on one horiz axis, tall, floating
+             * near/above ordinary room roofs (real walls sit on the floor). */
+            const int32_t skyCurtain = total[i] > 0 && total[i] <= 96
+                && thinHoriz < 35.0f && wideHoriz > 80.0f && ySpan > 120.0f
+                && terrainY > -1e29f && ymin[i] > terrainY - 40.0f;
+            /* Sparse billboard sheet: huge face, paper-thin, few tris. */
+            const int32_t skyBillboard = total[i] > 0 && total[i] <= 32
+                && thick < 40.0f && face > 180.0f
+                && (ymin[i] > 60.0f || (terrainY > -1e29f && ymin[i] > terrainY - 100.0f));
 
-        isbackdrop[t] = total[t] > 0 && (outside[t] == total[t]
-                || (outside[t] * 2 >= total[t] && past > size / 3.0f));
+            isbackdrop[i] = dabOut ? 1 : 0;
+            if (skyPillar || skyFlat || skyPlate || skyCurtain || skyBillboard) {
+                isbackdrop[i] = 2;
+                nSkyCard++;
+            }
 
-        if (isbackdrop[t] && getenv("XBLV_DBG"))
-            printf("xblvTakeBackdrop: material %d is backdrop: total=%d outside=%d past=%.1f size/3=%.1f reach=[%.1f %.1f %.1f %.1f]\n",
-                t, total[t], outside[t], past, size / 3.0f, reach[t][0], reach[t][1], reach[t][2], reach[t][3]);
+            if ((skyPillar || skyFlat || skyPlate || skyCurtain || skyBillboard)
+                && (getenv("XBLV_DBG") || getenv("GE_XBROOMLOG")))
+                printf("xblvTakeBackdrop: DROP mat %d tot=%d ySpan=%.1f xz=%.1f ymin=%.1f "
+                       "(pillar=%d flat=%d plate=%d curtain=%d billboard=%d)\n",
+                    i, total[i], ySpan, xzSpan, ymin[i],
+                    skyPillar, skyFlat, skyPlate, skyCurtain, skyBillboard);
+        }
     }
 
-    for (int32_t t = 0; t < num; t++) {
-        const struct XbmTri *tri = &tris[t];
+    for (i = 0; i < num; i++) {
+        const struct XbmTri *tri = &tris[i];
 
         if (tri->tex >= 0 && tri->tex < XBLV_MAXMATS && isbackdrop[tri->tex]) {
-            /* Dab's realloc(+1) growth of his global backdrop array; on
-             * failure the triangle stays in c (gebeanstage.c:2263-2271) */
-            struct XbmTri *n2 = realloc(b->tris, sizeof(*n2) * (b->num + 1));
+            if (isbackdrop[tri->tex] == 2)
+                continue;   /* drop-only sky card/pillar */
+            {
+                struct XbmTri *n2 = realloc(b->tris, sizeof(*n2) * (b->num + 1));
 
-            if (n2) {
-                b->tris = n2;
-                b->cap = b->num + 1;
-                b->tris[b->num++] = *tri;
-                continue;
+                if (n2) {
+                    b->tris = n2;
+                    b->cap = b->num + 1;
+                    b->tris[b->num++] = *tri;
+                    continue;
+                }
             }
         }
 
         tris[kept++] = *tri;
     }
 
+    xblvSkyCardCullCount = nSkyCard;
     num = kept;
 
     b->mid[0] = (mn[0] + mx[0]) * 0.5f;
@@ -269,7 +438,14 @@ int32_t xblvTakeBackdrop(struct XbmTri *tris, int32_t num, const struct XblvFile
 
     free(total);
     free(outside);
+    free(tallAll);
     free(reach);
+    free(ymin);
+    free(ymax);
+    free(xzmin);
+    free(area);
+    free(sorted);
+    free(useRoom);
     free(isbackdrop);
 
     return num;
@@ -321,7 +497,10 @@ int xblvDeal(struct XbmTri *tris, int32_t num, const struct XblvFile *f, struct 
             listlen[tri->room]++;
     }
 
-    /* gebeanstage.c:3142-3190.  A triangle too far from its room's position
+    {
+        const float stageVs = xblv_stage_vs(tris, num, f, listlen);
+
+        /* gebeanstage.c:3142-3190.  A triangle too far from its room's position
      * for a Vtx to hold (Dam's far mountains, dealt to the rooms of
      * GoldenEye's backdrop 35000 nearer) goes to the nearest room of
      * Bean's it fits.  Every room is drawn, so where it is dealt changes
@@ -332,11 +511,11 @@ int xblvDeal(struct XbmTri *tris, int32_t num, const struct XblvFile *f, struct 
         int32_t best = -1;
         float bestd = 0.0f;
 
-        if (tri->room <= 0 || xblv_tri_fits_room(tri, tri->room, f->pos[tri->room]))
+        if (tri->room <= 0 || xblv_tri_fits_room(tri, tri->room, f->pos[tri->room], stageVs))
             continue;
 
         for (int32_t r = 1; r < f->nrooms; r++) {
-            if (r != tri->room && listlen[r] > 0 && xblv_tri_fits_room(tri, r, f->pos[r])) {
+            if (r != tri->room && listlen[r] > 0 && xblv_tri_fits_room(tri, r, f->pos[r], stageVs)) {
                 const float dx = tri->pos[0][0] - f->pos[r][0];
                 const float dy = tri->pos[0][1] - f->pos[r][1];
                 const float dz = tri->pos[0][2] - f->pos[r][2];
@@ -369,6 +548,7 @@ int xblvDeal(struct XbmTri *tris, int32_t num, const struct XblvFile *f, struct 
                 farOff++;
             }
         }
+    }
     }
 
     /* gebeanstage.c:3192-3203.  A failed malloc leaves lists[r] NULL and

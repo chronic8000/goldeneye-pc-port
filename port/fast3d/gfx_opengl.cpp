@@ -2143,6 +2143,134 @@ static void gfx_opengl_set_anisotropy_level(int level) {
 	current_anisotropy_level = level;
 }
 
+/* D1297: immediate window-space RGBA blit for intro captions (and similar).
+ * Must leave the GL pipeline exactly as the software RSP expects — a partial
+ * restore was shredding front-end credit glyphs the next frame (D1299). */
+extern "C" void gfx_overlay_blit_rgba(const uint8_t *rgba, int tw, int th, int x, int y, int dw, int dh)
+{
+    static GLuint s_prog = 0, s_tex = 0, s_vao = 0, s_vbo = 0;
+    GLint prev_prog = 0, prev_tex = 0, prev_vao = 0, prev_active = 0, prev_vbo = 0;
+    GLint prev_unpack = 4, prev_blend_src = 0, prev_blend_dst = 0;
+    GLint vp[4];
+    float verts[16];
+    float W, H, x0, y0, x1, y1;
+    GLboolean depth_was, blend_was, cull_was, scissor_was;
+
+    if (!rgba || tw <= 0 || th <= 0 || dw <= 0 || dh <= 0)
+        return;
+
+    glGetIntegerv(GL_VIEWPORT, vp);
+    W = (float)(vp[2] > 0 ? vp[2] : 1);
+    H = (float)(vp[3] > 0 ? vp[3] : 1);
+    /* GL NDC: y up; our y is top-down window pixels. */
+    x0 = (2.0f * (float)x) / W - 1.0f;
+    x1 = (2.0f * (float)(x + dw)) / W - 1.0f;
+    y0 = 1.0f - (2.0f * (float)(y + dh)) / H;
+    y1 = 1.0f - (2.0f * (float)y) / H;
+
+    if (!s_prog) {
+        const char *vs =
+            "#version 130\n"
+            "in vec2 aPos; in vec2 aUv; out vec2 vUv;\n"
+            "void main(){ vUv=aUv; gl_Position=vec4(aPos,0.0,1.0); }\n";
+        const char *fs =
+            "#version 130\n"
+            "in vec2 vUv; uniform sampler2D uTex; out vec4 frag;\n"
+            "void main(){ frag = texture(uTex, vUv); }\n";
+        GLuint vsh = glCreateShader(GL_VERTEX_SHADER);
+        GLuint fsh = glCreateShader(GL_FRAGMENT_SHADER);
+        GLint ok = 0;
+        glShaderSource(vsh, 1, &vs, nullptr);
+        glCompileShader(vsh);
+        glShaderSource(fsh, 1, &fs, nullptr);
+        glCompileShader(fsh);
+        s_prog = glCreateProgram();
+        glAttachShader(s_prog, vsh);
+        glAttachShader(s_prog, fsh);
+        glBindAttribLocation(s_prog, 0, "aPos");
+        glBindAttribLocation(s_prog, 1, "aUv");
+        glLinkProgram(s_prog);
+        glGetProgramiv(s_prog, GL_LINK_STATUS, &ok);
+        glDeleteShader(vsh);
+        glDeleteShader(fsh);
+        if (!ok) {
+            glDeleteProgram(s_prog);
+            s_prog = 0;
+            return;
+        }
+        glGenTextures(1, &s_tex);
+        glGenVertexArrays(1, &s_vao);
+        glGenBuffers(1, &s_vbo);
+    }
+
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prev_vbo);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &prev_unpack);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &prev_blend_src);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &prev_blend_dst);
+    /* RGB factors may differ from alpha on some drivers — also capture RGB. */
+    {
+        GLint srgb = 0, drgb = 0;
+        glGetIntegerv(GL_BLEND_SRC_RGB, &srgb);
+        glGetIntegerv(GL_BLEND_DST_RGB, &drgb);
+        prev_blend_src = srgb;
+        prev_blend_dst = drgb;
+    }
+    depth_was = glIsEnabled(GL_DEPTH_TEST);
+    blend_was = glIsEnabled(GL_BLEND);
+    cull_was = glIsEnabled(GL_CULL_FACE);
+    scissor_was = glIsEnabled(GL_SCISSOR_TEST);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tw, th, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+
+    /* pos.xy, uv.xy — triangle strip */
+    verts[0] = x0; verts[1] = y0; verts[2] = 0.f; verts[3] = 1.f;
+    verts[4] = x1; verts[5] = y0; verts[6] = 1.f; verts[7] = 1.f;
+    verts[8] = x0; verts[9] = y1; verts[10] = 0.f; verts[11] = 0.f;
+    verts[12] = x1; verts[13] = y1; verts[14] = 1.f; verts[15] = 0.f;
+
+    glUseProgram(s_prog);
+    glUniform1i(glGetUniformLocation(s_prog, "uTex"), 0);
+    glBindVertexArray(s_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, (void *)0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, (void *)8);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(0);
+    glDisableVertexAttribArray(1);
+
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)prev_vbo);
+    glBindVertexArray(prev_vao);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
+    glActiveTexture((GLenum)prev_active);
+    glUseProgram((GLuint)prev_prog);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, prev_unpack);
+    glBlendFunc((GLenum)prev_blend_src, (GLenum)prev_blend_dst);
+    if (depth_was) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (blend_was) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (cull_was) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    if (scissor_was) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+}
+
 struct GfxRenderingAPI gfx_opengl_api = {
     gfx_opengl_get_name,
     gfx_opengl_get_max_texture_size,

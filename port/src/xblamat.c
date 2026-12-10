@@ -10,6 +10,8 @@
 #include <math.h>
 
 #include "xblamat.h"
+#include "envflag.h"
+#include "system.h"
 
 /* The N64 include/stdlib.h shadows the host one here (see pngread.c). */
 extern void *malloc(size_t size);
@@ -713,4 +715,45 @@ void xbmClampCutouts(const struct XbmTri *tris, int32_t num, struct XbmPics *p)
     free(vmin);
     free(vmax);
     free(fades);
+}
+
+void xbmClampCards(const struct XbmTri *tris, int32_t num, struct XbmPics *p, const uint8_t *glassPic)
+{
+    const float slack = 1.0f / 64.0f;
+    uint8_t *inside, *used;
+    int32_t t, i, v, q, ncards = 0;
+
+    if (!tris || num <= 0 || !p || !p->clampU || !p->clampV || !p->clampShift || !p->alpha || p->n <= 0)
+        return;
+    inside = (uint8_t *)calloc((size_t)p->n, 1);
+    used = (uint8_t *)calloc((size_t)p->n, 1);
+    if (!inside || !used)
+        goto out;
+    memset(inside, 1, (size_t)p->n);
+    for (i = 0; i < num; i++) {
+        t = tris[i].tex;
+        if (t < 0 || t >= p->n)
+            continue;
+        used[t] = 1;
+        for (v = 0; v < 3; v++)
+            for (q = 0; q < 2; q++)
+                if (tris[i].uv[v][q] < -slack || tris[i].uv[v][q] > 1.0f + slack)
+                    inside[t] = 0;
+    }
+    for (t = 0; t < p->n; t++) {
+        /* D1269: opaque environment cards (Dam rock/snow) use the same single-span
+         * UV test; D938/D1266 only clamped alpha cut-outs, so WRAP mirror bands
+         * stayed on opaque mountain panels. Multi-tile repeats (inside==0) untouched. */
+        if (used[t] && inside[t] && !(glassPic && glassPic[t])) {
+            /* D1271: U clamp fixes horizontal wrap mirror bands (D1269); V clamp on
+             * peak cards pinned UVs at ymin/ymax and drew vertical smear curtains. */
+            p->clampU[t] = 1;
+            ncards++;
+        }
+    }
+    if (ncards && GE_ENVFLAG("GE_XBROOMLOG"))
+        sysLogPrintf(LOG_NOTE, "xblamat: %d clamp-card pictures (U clamped, D1271)", ncards);
+out:
+    free(inside);
+    free(used);
 }

@@ -149,6 +149,8 @@ const char *netGetRefuseReason(void);  /* "" until a REFUSE arrives */
  * accept, cleared on disconnect / teardown). The netplay layer polls it
  * for the pre-game wait and the mid-game disconnect detection. */
 int   netServerPeerConnected(void);
+/* D1301: number of accepted remote peers (0..NET_PLAYER_CAPACITY-1). */
+int   netServerPeerCount(void);
 /* Send raw bytes over the client's reliable channel (the probe's
  * badpacket gate feeds a deliberately truncated handshake through here). */
 int   netClientSendRaw(u8 channel, const void *data, u32 len);

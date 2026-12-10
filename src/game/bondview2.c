@@ -57,9 +57,8 @@
 #include "textrelated.h"
 #ifdef PORT
 #include "envflag.h"   /* cached getenv for hot-path probes */
-#ifdef PORT
 #include "hudaspect.h"   /* D335 HUD alignment under native widescreen */
-#endif
+#include "introcaption.h" /* D1297: TTF intro location captions */
 #endif
 
 #ifdef GE_ONLINE
@@ -2295,6 +2294,12 @@ s32 bondviewTryMoveToStan(struct coord3d *arg0, StandTile **stan)
 
     sp94 = 0;
 
+#ifdef PORT
+    /* D1287: geometry-only MP stages (D988) may spawn before a floor tile exists. */
+    if (g_CurrentPlayer == NULL || g_CurrentPlayer->field_488.current_tile_ptr == NULL)
+        return 0;
+#endif
+
     if ((g_PlayerIsInTank == 1) && (g_EnterTankAudioState != TANK_RUN_STATE_NOT_RUNNING))
     {
         sp94 = sub_GAME_7F07CDD4(arg0, g_TankOrientationAngle, stan);
@@ -2720,6 +2725,10 @@ void bondviewCalcUpdatePlayerCollision(struct coord3d *offset, s32 allow_scoot)
     s32 phi_a0_3; // sp3c
     s32 temp_v0_7; // no stack
 
+#ifdef PORT
+    if (g_CurrentPlayer == NULL || g_CurrentPlayer->field_488.current_tile_ptr == NULL)
+        return;
+#endif
 
     g_CurrentPlayer->bondprevpos.f[0] = g_CurrentPlayer->field_488.collision_position.f[0];
     g_CurrentPlayer->bondprevpos.f[1] = g_CurrentPlayer->field_488.collision_position.f[1];
@@ -9442,17 +9451,15 @@ Gfx *maybe_mp_interface(Gfx *gdl)
     {
         bondviewIntroCameraTextTick();
 #ifdef PORT
+        introCaptionSetIntroPass(1);   /* D1297: prefer TTF title card over N64 Zurich */
         PORT_HUD_ASPECT(gdl, GE_HUD_ASPECT_CENTER);
-#endif
-#ifdef PORT
         PORT_HUD_SCALE_PCT(gdl, portBottomHudScalePercent(), viGetViewLeft(), viGetViewTop() + viGetViewHeight());   /* D226: bottom messages, width-capped */
 #endif
         gdl = hudmsgBottomRender(gdl);
 #ifdef PORT
         PORT_HUD_SCALE_END(gdl);
-#endif
-#ifdef PORT
         PORT_HUD_ASPECT(gdl, GE_HUD_ASPECT_NONE);
+        introCaptionSetIntroPass(0);
 #endif
         bondviewUpperTextWindowTimerTick();
 #ifdef PORT
@@ -9487,6 +9494,9 @@ Gfx *maybe_mp_interface(Gfx *gdl)
 #endif
     }
 
+#ifdef PORT
+    introCaptionDismiss();   /* D1297: leave intro — drop any leftover title card */
+#endif
     gunUpdateAndFireBothHands();
     gunRenderCasings(&gdl);
     gunRenderFirstPersonGunModels(&gdl);
@@ -10557,6 +10567,13 @@ Gfx* hudmsgBottomRender(Gfx* arg0)
 
         if (var_v1 != 0)
         {
+#ifdef PORT
+            /* D1297: during CAMERAMODE_INTRO, rasterize a centred TTF card and
+             * skip the left-aligned N64 Zurich Bold draw when the font loads. */
+            if (introCaptionReplaceN64(stringbuffer_lowerleft[status_bar_text_buffer_index])) {
+                return arg0;
+            }
+#endif
             arg0 = microcode_constructor(arg0);
             view_left_offset = 0;
             view_top_offset = 0;

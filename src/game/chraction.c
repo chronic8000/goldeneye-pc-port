@@ -4,6 +4,7 @@
 #include <bondconstants.h>
 #ifdef PORT
 #include "drawdistgameplay.h"
+#include "qolallies.h"
 #endif
 #include "chraction.h"
 #include <limits.h>
@@ -318,6 +319,10 @@ void expand_09_characters(s32 stageid, GuardRecord *arg1, s32 arg2)
                 temp_v0_5->chrpreset1 = (s16) arg1->chrpreset1;
                 temp_v0_5->headnum = (s8) headid;
                 temp_v0_5->bodynum = (s8) bodyid;
+#ifdef PORT
+                /* D1307: body known — boost default max HP for story allies. */
+                qolAlliesOnBodyReady(temp_v0_5);
+#endif
 
                 if ((arg1->bitflags & 4) != 0)
                 {
@@ -2790,6 +2795,11 @@ bool handles_shot_actors(ChrRecord *self, s32 hitpart, coord3d *vector, s32 weap
         }
         else
         {
+#ifdef PORT
+            /* D1307: allies still flinch below; only the HP loss is scaled. */
+            damageToCause = qolAlliesScaleDamage(self, damageToCause, isPlayer);
+            qolAlliesRequestDodge(self);
+#endif
             self->chrflags |= CHRFLAG_WAS_DAMAGED;
 #    ifdef XBLA
             if (!cheatIsActive(76))
@@ -2883,6 +2893,11 @@ s32 chrlvExplosionDamage(ChrRecord *self, coord3d *arg1, f32 damage, s32 arg3)
     }
 
     self->numarghs += 1;
+#ifdef PORT
+    /* D1307: explosion damage — same ally scale as bullets (not from player). */
+    damage = qolAlliesScaleDamage(self, damage, 0);
+    qolAlliesRequestDodge(self);
+#endif
     self->damage += damage;
     self->chrflags |= CHRFLAG_WAS_DAMAGED;
 
@@ -9911,6 +9926,11 @@ void chrlvActionTick(ChrRecord *self)
                     break;
             }
 
+#ifdef PORT
+            /* D1307: after AI + action for this tick, try a dodge while
+             * CHRFLAG_NEAR_MISS is still set; then clear as retail. */
+            qolAlliesTick(self);
+#endif
             self->chrflags &= ~CHRFLAG_NEAR_MISS;
             self->hidden &= ~(CHRHIDDEN_ALERT_GUARD_RELATED | CHRHIDDEN_BACKGROUND_AI);
             self->chrseeshot = CHR_FREE;
@@ -11215,6 +11235,9 @@ PropRecord *chrSpawnAtCoord(s32 bodynum, s32 headnum, coord3d *pos, StandTile *s
                     chr          = chrprop->chr;
                     chr->headnum = headnum;
                     chr->bodynum = bodynum;
+#ifdef PORT
+                    qolAlliesOnBodyReady(chr); /* D1307 */
+#endif
 
                     return chrprop;
                 }

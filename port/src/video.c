@@ -35,6 +35,7 @@ extern void exit(int status);
 #include "video.h"
 #include "input.h"
 #include "optionsoverlay.h"
+#include "devmenu.h"
 #include "audio.h"
 #include "moddrop.h"   /* D1046: mod drag-and-drop */
 
@@ -174,6 +175,10 @@ s32 portExtendedMpRoster = 0;
  * folds the extended MP roster on (port/src/main.c). */
 s32 portCutContent = 0;
 
+/* D1301: declared in mparsenal.c; registered from videoInit with other Game.* keys. */
+extern s32 portFullMpArsenal;
+extern s32 portMpDualWield;
+
 /* D1201: Game.QoLExplosionLimit -- opt-in fix for an original-game limit.
  * The game keeps 6 explosion slots (20 smoke) and silently skips any explosion
  * created while they are full; the player's own bullet-impact puffs fill them
@@ -190,6 +195,9 @@ s32 portQoLExplosionLimit = 0;
  * (port/fast3d/gfx_pc.cpp, port/src/qolxlusort.c). Port renderer only, no
  * src/game change; off = the original order. */
 s32 portQoLXluSort = 0;
+
+/* D1307: declared in qolallies.c; registered with other Game.QoL* keys. */
+extern s32 portQoLSmarterAllies;
 
 
 /* v0.4.0 M2 (D373/D379): in-game crosshair on/off + tint
@@ -667,7 +675,10 @@ PD_CONSTRUCTOR static void videoConfigInit(void)
     configRegisterInt("Game.ExtendedMpRoster", &portExtendedMpRoster, 0, 1); /* D629; legacy since D1183 (migrates to Game.CutContent, main.c) */
     configRegisterInt("Game.QoLExplosionLimit", &portQoLExplosionLimit, 0, 1); /* D1201 */
     configRegisterInt("Game.QoLXluSort", &portQoLXluSort, 0, 1);       /* D1202 */
+    configRegisterInt("Game.QoLSmarterAllies", &portQoLSmarterAllies, 0, 1); /* D1307 */
     configRegisterInt("Game.CutContent", &portCutContent, 0, 1);            /* D979 */
+    configRegisterInt("Game.FullMpArsenal", &portFullMpArsenal, 0, 1);      /* D1301 */
+    configRegisterInt("Game.MpDualWield", &portMpDualWield, 0, 1);          /* D1301 */
     configRegisterInt("Game.AIWideView", &cfgAIWideView, 0, 1);   /* D468 */
     configRegisterInt("Video.CrosshairHide",  &portCrosshairHide, 0, 1);  /* v0.4.0 M2 (D373) */
     configRegisterInt("Video.CrosshairPersistent", &cfgCrosshairPersistent, 0, 1);   /* D436 */
@@ -965,8 +976,11 @@ static const struct { const char *key; double n64, port; } kVideoPresets[] = {
     { "Game.BodiesStay",             0,   0 },   /* D629 */
     { "Game.ExtendedMpRoster",       0,   0 },   /* D629 */
     { "Game.CutContent",             0,   0 },   /* D979: 0 in BOTH columns (D1126 shape) -- neither preset turns it on */
+    { "Game.FullMpArsenal",          0,   0 },   /* D1301 */
+    { "Game.MpDualWield",            0,   0 },   /* D1301 */
     { "Game.QoLExplosionLimit",      0,   0 },   /* D1201: QoL opt-in, neither preset turns it on */
     { "Game.QoLXluSort",             0,   0 },   /* D1202 */
+    { "Game.QoLSmarterAllies",       0,   0 },   /* D1307: neither preset turns it on; N64 forces off */
     { "Video.CrosshairHide",         0,   0 },   /* D373 */
     { "Video.CrosshairPersistent",   0,   0 },   /* D436: aim mode only, as the N64 */
     { "Input.AimMode",               0,   0 },   /* N64 aim (D337) */
@@ -1752,6 +1766,9 @@ void videoRequestQuit(const char *why)
 {
     if (SDL_AtomicCAS(&s_quitReq, 0, 1)) {
         sysLogPrintf(LOG_INFO, "video: quit requested (%s)", why ? why : "?");
+        /* D1294: hide immediately so a long glFinish/park wait is not a
+         * frozen "Not Responding" window the user has to stare at. */
+        gfx_sdl_hide_for_exit();
     }
 }
 
@@ -1825,7 +1842,12 @@ static void videoHostExitIfRequested(void)
      * path. Once s_quitReq is set the next frame start parks instead of
      * drawing (see the ordering note above), so this takes about a frame;
      * QUIT_WAIT_MS stays the bound if the render thread is stuck. */
+    /* D1294: keep pumping while we wait. The host created the window; if this
+     * thread stops dispatching for the full park wait, Windows paints
+     * "Not Responding" even though we are only waiting on the render thread. */
     while (!SDL_AtomicGet(&s_parked) && SDL_GetTicks() - start < QUIT_WAIT_MS) {
+        SDL_PumpEvents();
+        SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
         SDL_Delay(2);
     }
     sysLogPrintf(LOG_INFO, "video: exiting (render %s after %u ms)",
@@ -2238,6 +2260,7 @@ void videoEndFrame(void)
     if (s_quitFrame > 0 && frames + 1 >= (u32)s_quitFrame) {
         videoRequestQuit("GE_QUITFRAME");
     }
+    devmenuFrameTick();
     if (SDL_AtomicGet(&s_quitReq)) {
         videoRenderPark();
     }

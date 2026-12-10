@@ -837,6 +837,11 @@ static int rommodParseManifest(const char *jsonPath, const u8 *js, u32 jsSize)
         if (!rommodU32(v, "base_rom_size", 0x40000000, &s_baseRomSize))
             ok = 0;
     } else {
+        /* D1232: missing base_rom_size used to fail silently (ok=0, no log),
+         * so `--mod` closed the window with no reason. */
+        sysLogPrintf(LOG_ERROR,
+            "rommod: manifest has no base_rom_size — cannot load this mod "
+            "(re-import or fix mod.json)");
         ok = 0;
     }
 
@@ -3217,4 +3222,16 @@ int rommodImportPending(void)
         sysLogPrintf(LOG_INFO, "rommod: import scan done (%d of %d imported)",
                      imported, pending);
     return imported;
+}
+
+int rommodManifestLevelCount(void)
+{
+    return s_active ? s_levelCount : 0;
+}
+
+int rommodManifestLevelId(int i)
+{
+    if (!s_active || i < 0 || i >= s_levelCount || !s_levels)
+        return -1;
+    return s_levels[i].level;
 }

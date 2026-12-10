@@ -1713,6 +1713,13 @@ s32 chrGetNumFree(void)
 void chrSetMaxDamage(ChrRecord *chr, f32 maxdamage)
 {
     chr->maxdamage = (get_007_health_mod() * maxdamage);
+#ifdef PORT
+    /* D1307: Game.QoLSmarterAllies — raise authored ally HP (scripts call this). */
+    {
+        extern void qolAlliesBoostMaxDamage(ChrRecord *chr);
+        qolAlliesBoostMaxDamage(chr);
+    }
+#endif
 }
 
 
@@ -3723,6 +3730,13 @@ void chrTestHit(PropRecord *prop, ShotData *shotdata)
     {
         chr->chrflags |= CHRFLAG_NEAR_MISS;
         chr->numclosearghs++;
+#ifdef PORT
+        /* D1307: near-miss asks story allies to dodge once free. */
+        {
+            extern void qolAlliesRequestDodge(ChrRecord *chr);
+            qolAlliesRequestDodge(chr);
+        }
+#endif
     }
 }
 

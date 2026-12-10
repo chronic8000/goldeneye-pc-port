@@ -79,6 +79,8 @@ int          sysArgCount(void);
 const char  *sysArgAt(int i);
 /* D443: relaunch this executable (same argv/cwd); atexit-time only. 0 = ok. */
 int  sysRelaunchSelf(void);
+/* D1279: relaunch with a fresh argument string (tokens after the exe path). */
+int  sysRelaunchWithArgs(const char *argsAfterExe);
 /* Nonzero if the given argument (e.g. "--debug-gl") was passed. */
 int  sysArgCheck(const char *arg);
 /* Value following the given argument on the command line, or NULL. */

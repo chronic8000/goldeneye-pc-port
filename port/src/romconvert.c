@@ -310,7 +310,7 @@ int romConvertEnsureSidecars(const unsigned char *romImg, const char *romRelPath
             "binary was found (looked in <exedir>/prepare-assets/). Put your "
             "ROM at data/ge007.%s.z64 and re-run from the bundle folder, or "
             "run prepare-assets manually.", region, region);
-        return -1;
+        return 0;   /* D1232: caller tests !ret; -1 made the abort dead */
     }
 
     sysLogPrintf(LOG_INFO,
@@ -320,13 +320,15 @@ int romConvertEnsureSidecars(const unsigned char *romImg, const char *romRelPath
     if (code != 0)
         sysLogPrintf(LOG_ERROR,
             "romconvert: ge007-convert exited with code %d — see its output "
-            "above (a non-retail or byte-swapped ROM will fail here)", code);
+            "above (a non-retail or byte-swapped ROM will fail here; on Windows "
+            "a non-ASCII install path used to make CreateProcess fail before "
+            "the converter ran — D1232)", code);
 
     if (!rcSidecarsPresent(region)) {
         sysLogPrintf(LOG_ERROR,
             "romconvert: data/pcmodels-%s/ and data/pccg-%s/ are still "
             "missing — cannot continue", region, region);
-        return -1;
+        return 0;   /* D1232 */
     }
     sysLogPrintf(LOG_INFO, "romconvert: sidecars generated — continuing boot");
     return 1;

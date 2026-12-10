@@ -62,5 +62,8 @@ int xblaChrModelIsHd(const void *obj);
  * intro's Bond, his head and his gun, bondview2.c solo_char_load) */
 void xblaChrNoteCopy(const void *copy, const void *orig);
 const void *xblaChrCanon(const void *obj);
+/* D1213 / D1255: model headers live in the stage bank; clear/rebind HD body
+ * cache when the stage changes (same class as xbpRebindOnStageChange). */
+void xblaChrRebindOnStageChange(void);
 
 #endif

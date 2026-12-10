@@ -515,6 +515,14 @@ struct ModelRoData_BoundingBoxRecord* chrobjGetBboxFromObjectRecord(ObjectRecord
 
 void set_color_shading_from_tile(PropRecord *prop, u8 col[4])
 {
+#ifdef PORT
+    if (prop == NULL || prop->stan == NULL || col == NULL)
+    {
+        if (col != NULL)
+            col[0] = col[1] = col[2] = col[3] = 0;
+        return;
+    }
+#endif
     s32 tmp;
     s32 min;
     s32 med;

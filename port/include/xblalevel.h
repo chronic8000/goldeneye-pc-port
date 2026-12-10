@@ -51,6 +51,8 @@ void xblvBackdropFree(struct XblvBackdrop *b);
 /* takeBackdrop (:2184): every triangle of a backdrop picture moves from
  * tris[] to b (tris[] compacted in place, order kept). Returns the new count. */
 int32_t xblvTakeBackdrop(struct XbmTri *tris, int32_t num, const struct XblvFile *f, struct XblvBackdrop *b);
+/* D1293: sky-card / tall-pillar materials culled or moved by the last call. */
+extern int xblvSkyCardCullCount;
 
 struct XblvDeal {
     int32_t *listlen;      /* [nrooms] triangles dealt to each room */

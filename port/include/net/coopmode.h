@@ -28,6 +28,9 @@ void netCoopHostSelect(s32 stageId, int difficulty);
 /* D1095 (netmenu.c): host + partner connected: launch a mission chosen in the
  * normal mission select as co-op. Returns 1 when it launched (caller returns). */
 int  netmenuCoopFromSolo(s32 stage, int difficulty);
+/* D1306: host + partner on the in-game MP options START tab — launch that
+ * stage through netplay (same path as F10 Online Start). Returns 1 launched. */
+int  netmenuMpFromInGame(s32 stage);
 void netCoopClientSet(int mode, int difficulty);
 void netCoopReset(void);
 

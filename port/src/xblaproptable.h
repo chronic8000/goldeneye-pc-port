@@ -84,8 +84,9 @@
 	XBPROPROW("PlabbenchZ", "prop/labbench", 0, 1, 2, 1, 1, 1, 2.00000f, 0.00f, 0.00f, 0.00f, 0.00f, 150.00f, 0.00f),
 	XBPROPROW("PgasbarrelZ", "prop/gasbarrel", 0, 1, 2, 1, 1, 1, 6.99915f, 0.00f, 0.00f, 0.00f, 653.26f, -592.05f, -653.26f),
 	XBPROPROW("PgasbarrelsZ", "prop/gasbarrels", 0, 1, 2, 1, 1, 1, 6.99945f, 0.00f, 0.00f, 0.00f, 233.33f, -592.09f, -233.30f),
-	XBPROPROW("PbodyarmourZ", "prop/bodyarmour", 0, 1, 2, 1, 1, 1, 0.21285f, 0.00f, 0.00f, 0.00f, -5.08f, 135.71f, 170.14f),
-	XBPROPROW("PbodyarmourvestZ", "prop/bodyarmourvest", 0, 1, 2, 1, 1, 1, 0.21289f, 0.00f, 0.00f, 0.00f, 0.00f, 198.28f, 298.17f),
+	/* D1281: whole-game GE_XBPROPLOG Y~1.18; scale nudged toward runtime mean ratio ~1.055 (do not regenerate-blind). */
+	XBPROPROW("PbodyarmourZ", "prop/bodyarmour", 0, 1, 2, 1, 1, 1, 0.20385f, 0.00f, 0.00f, 0.00f, -5.08f, 135.71f, 170.14f),
+	XBPROPROW("PbodyarmourvestZ", "prop/bodyarmourvest", 0, 1, 2, 1, 1, 1, 0.20210f, 0.00f, 0.00f, 0.00f, 0.00f, 198.28f, 298.17f),
 	XBPROPROW("PgastankZ", "prop/gastank", 0, 1, 2, 1, 1, 1, 2.00001f, 0.00f, 0.00f, 0.00f, -34500.16f, 750.00f, 11500.05f),
 	XBPROPROW("PhatchboltZ", "prop/hatchbolt", 0, 1, 2, 1, 1, 1, 2.00000f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f, 0.00f),
 	XBPROPROW("PbrakeunitZ", "prop/brakeunit", 0, 1, 2, 1, 1, 1, 1.99999f, 0.00f, 0.00f, 0.00f, 186.53f, 700.00f, 338.49f),

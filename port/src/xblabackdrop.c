@@ -31,6 +31,7 @@
 
 /* the N64 headers shadow <math.h>/<stdio.h>/<stdlib.h> */
 extern void *malloc(size_t);
+extern void *calloc(size_t, size_t);
 extern void free(void *);
 extern void qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 extern float floorf(float);
@@ -213,13 +214,30 @@ static Gfx *backdropDraw(Gfx *gdl, const uint8_t *blob, uint32_t size)
  * its real depth (D931, Dab :3999).
  * ------------------------------------------------------------------------- */
 
-struct bdRt { float pos[3][3]; float uv[3][2]; uint32_t argb[3]; void *stand; };
+struct bdRt {
+    float pos[3][3];
+    float uv[3][2];
+    uint32_t argb[3];
+    void *stand;
+    uint8_t wrapS, wrapT;   /* D1276: WRAP on axes that span >1 32x32 tile */
+};
 
 static struct bdRt *s_rt;
 static int32_t      s_nrt;
 static int          s_rtStage = -1;
 static int32_t     *s_rtOrd;
 static float       *s_rtDist;
+/* D1285 / full-audit: last runtime backdrop draw (first frame after load). */
+static int32_t s_bdKeptLoad, s_bdDrawn, s_bdSkipUv, s_bdSkipS16;
+static int s_bdAuditLogged;
+
+void portXblaBackdropAuditSnapshot(int *kept, int *drawn, int *skipUv, int *skipS16)
+{
+    if (kept) *kept = s_bdKeptLoad;
+    if (drawn) *drawn = s_bdDrawn;
+    if (skipUv) *skipUv = s_bdSkipUv;
+    if (skipS16) *skipS16 = s_bdSkipS16;
+}
 
 void xblaBackdropSetRuntime(int stage, const struct XbmTri *tris, int num, void *const *stand)
 {
@@ -249,6 +267,9 @@ void xblaBackdropSetRuntime(int stage, const struct XbmTri *tris, int num, void 
     }
     s_nrt = n;
     s_rtStage = stage;
+    s_bdKeptLoad = n;
+    s_bdDrawn = s_bdSkipUv = s_bdSkipS16 = 0;
+    s_bdAuditLogged = 0;
     sysLogPrintf(LOG_NOTE, "xblabackdrop: stage %d: runtime backdrop, %d of %d triangles kept%s",
                  stage, n, num, backdropRtWanted() ? ", drawn after the sky (GE_XBBD=0 turns it off)" : ", not drawn (GE_XBBD=0)");
 }
@@ -262,6 +283,39 @@ static int bdRtFar(const void *a, const void *b)
 static int16_t bdS16(float x)
 {
     return (int16_t)lrintf(fmaxf(-32768.0f, fminf(32767.0f, x)));
+}
+
+/* D1285/D1291: runtime backdrop is TEXEL0 x SHADE (D931). Mesh SHADE is often
+ * rgb=0 (or near-black) so the multiply reads as opaque black slabs in the sky
+ * (Surface / Bunker outdoor). Always modulate with white; keep baked alpha so
+ * XLU cloud edges still fade (do not force a=0xff when rgb was 0 — that made
+ * transparent black verts into opaque black cards). */
+static void bdVertexColor(const struct bdRt *r, int j, Vtx *v)
+{
+    uint8_t a8 = (uint8_t)(r->argb[j] >> 24);
+
+    v->v.cn[0] = 0xff;
+    v->v.cn[1] = 0xff;
+    v->v.cn[2] = 0xff;
+    v->v.cn[3] = a8 ? a8 : 0xff;
+}
+
+static void bdTriUvExtents(const struct bdRt *r, f32 *minU, f32 *maxU, f32 *minV, f32 *maxV)
+{
+    int k;
+
+    *minU = *maxU = r->uv[0][0];
+    *minV = *maxV = r->uv[0][1];
+    for (k = 1; k < 3; k++) {
+        if (r->uv[k][0] < *minU)
+            *minU = r->uv[k][0];
+        if (r->uv[k][0] > *maxU)
+            *maxU = r->uv[k][0];
+        if (r->uv[k][1] < *minV)
+            *minV = r->uv[k][1];
+        if (r->uv[k][1] > *maxV)
+            *maxV = r->uv[k][1];
+    }
 }
 
 /* row vector p (w = 1) times a GoldenEye Mtxf: out[j] = sum_i p[i] m[i][j] + m[3][j] */
@@ -310,7 +364,9 @@ static Gfx *backdropDrawRt(Gfx *gdl)
     static int checked;
     f32 eye[3], c[3], zr[2], mf[4][4], maxabs = 1.0f, far2 = 0.0f, ks, kv, depth;
     int32_t t, i, clamps = 0;
+    uint8_t *skipTri;
     void *cur = NULL;
+    uint8_t curWrapS = 2, curWrapT = 2;
     Vtx *vtx;
     Mtx *mtx, *proj;
     Mtxf *view, *projf;
@@ -318,6 +374,8 @@ static Gfx *backdropDrawRt(Gfx *gdl)
 
     if (!s_nrt || g_CurrentPlayer == NULL)
         return gdl;
+    /* D1286: per-frame counts (audit END reads the last drawn frame, not 90x). */
+    s_bdDrawn = s_bdSkipUv = s_bdSkipS16 = 0;
     view = camGetWorldToScreenMtxf();
     projf = currentPlayerGetProjectionMatrixF();
     if (!view || !projf || scale <= 0.0f)
@@ -343,33 +401,105 @@ static Gfx *backdropDrawRt(Gfx *gdl)
     vtx = dynAllocateVertices(s_nrt * 3);
     mtx = dynAllocateMatrix();
     proj = dynAllocateMatrix();
-    if (!vtx || !mtx || !proj || far2 <= 1.0f || zr[1] <= zr[0])
+    skipTri = (uint8_t *)calloc((size_t)s_nrt, 1);
+    if (!vtx || !mtx || !proj || !skipTri || far2 <= 1.0f || zr[1] <= zr[0]) {
+        free(skipTri);
         return gdl;
+    }
 
-    ks = 32000.0f / maxabs;                                 /* file units -> Vtx */
+    ks = 30000.0f / maxabs;                                 /* margin below s16 (D1270) */
     kv = zr[1] * 0.45f / (sqrtf(far2) * ks);                /* Vtx -> eye: farthest at 0.45 far */
     depth = ks * kv / scale;                                /* drawn eye depth per world unit */
+    s_bdDrawn = 0;
 
     for (t = 0; t < s_nrt; t++) {
-        const struct bdRt *r = &s_rt[s_rtOrd[t]];
-        /* a triangle's own window on the picture, which wraps; v turned over
-         * as the rooms' are (the stand-in is bound bottom row first) */
-        const f32 su = floorf(r->uv[0][0]), sv = floorf(r->uv[0][1]) + 1.0f;
+        struct bdRt *r = &s_rt[s_rtOrd[t]];
+        int badUv = 0, badPos = 0, j2;
+        f32 minU, maxU, minV, maxV, su, sv;
+        const f32 slack = 1.0f / 64.0f;
+
+        /* D1274: anchor the 32x32 window to the tri's UV extents, not vtx 0
+         * alone; D1271 V-wrap sampled negative/out-of-tile tcs as mirrored tile */
+        f32 spanU, spanT;
+
+        bdTriUvExtents(r, &minU, &maxU, &minV, &maxV);
+        spanU = maxU - minU;
+        spanT = maxV - minV;
+        su = floorf(minU);
+        sv = floorf(maxV) + 1.0f;
+        r->wrapS = spanU > 1.0f + slack;
+        r->wrapT = spanT > 1.0f + slack;
+        /* D1274 dropped every multi-tile tri; D1276 draws them with WRAP so
+         * far moved snow/terrain is not a hole. D1291: D1290's "draw all"
+         * forced the pathological span/mirror class back as opaque black sky
+         * slabs (Surface shot 306) — restore the skip for span>31 / bad UV. */
+        if (spanU > 31.0f || spanT > 31.0f) {
+            clamps++;
+            s_bdSkipUv++;
+            skipTri[t] = 1;
+            continue;
+        }
+        for (j2 = 0; j2 < 3 && !badUv; j2++) {
+            const f32 tu = (r->uv[j2][0] - su) * 1024.0f;
+            const f32 tv = (sv - r->uv[j2][1]) * 1024.0f;
+            const f32 maxTu = (r->wrapS ? spanU : 1.0f) * 1024.0f + slack * 1024.0f;
+            const f32 maxTv = (r->wrapT ? spanT : 1.0f) * 1024.0f + slack * 1024.0f;
+
+            if (tu < -slack * 1024.0f || tu > maxTu || tv < -slack * 1024.0f || tv > maxTv)
+                badUv = 1;
+        }
+        if (badUv) {
+            r->wrapS = 1;
+            r->wrapT = 1;
+            badUv = 0;
+            for (j2 = 0; j2 < 3 && !badUv; j2++) {
+                const f32 tu = (r->uv[j2][0] - su) * 1024.0f;
+                const f32 tv = (sv - r->uv[j2][1]) * 1024.0f;
+                const f32 maxTu = spanU * 1024.0f + slack * 1024.0f * 4.0f;
+                const f32 maxTv = spanT * 1024.0f + slack * 1024.0f * 4.0f;
+
+                if (tu < -slack * 1024.0f * 4.0f || tu > maxTu || tv < -slack * 1024.0f * 4.0f || tv > maxTv)
+                    badUv = 1;
+            }
+        }
+        for (j = 0; j < 3 && !badPos; j++) {
+            for (k = 0; k < 3; k++) {
+                const f32 x = (r->pos[j][k] - c[k]) * ks;
+
+                if (x < -32768.0f || x > 32767.0f)
+                    badPos = 1;
+            }
+        }
+        if (badUv) {
+            clamps++;
+            s_bdSkipUv++;
+            skipTri[t] = 1;
+            continue;
+        }
+        if (badPos) {
+            clamps++;
+            s_bdSkipS16++;
+            skipTri[t] = 1;
+            continue;
+        }
         for (j = 0; j < 3; j++) {
             Vtx *v = &vtx[t * 3 + j];
             for (k = 0; k < 3; k++) {
                 const f32 x = (r->pos[j][k] - c[k]) * ks;
-                clamps += x < -32768.0f || x > 32767.0f;
                 v->v.ob[k] = bdS16(x);
             }
             v->v.flag = 0;
             v->v.tc[0] = bdS16((r->uv[j][0] - su) * 1024.0f);   /* 32 texels x 32 */
             v->v.tc[1] = bdS16((sv - r->uv[j][1]) * 1024.0f);
-            v->v.cn[0] = (r->argb[j] >> 16) & 0xff;
-            v->v.cn[1] = (r->argb[j] >> 8) & 0xff;
-            v->v.cn[2] = r->argb[j] & 0xff;
-            v->v.cn[3] = r->argb[j] >> 24;
+            bdVertexColor(r, j, v);
         }
+        s_bdDrawn++;
+    }
+
+    if (!s_bdAuditLogged && GE_ENVFLAG("GE_XBROOMLOG")) {
+        s_bdAuditLogged = 1;
+        sysLogPrintf(LOG_NOTE, "xblabackdrop: runtime draw audit: kept=%d drawn=%d skip_uv=%d skip_s16=%d (D1285)",
+                     (int)s_bdKeptLoad, (int)s_bdDrawn, (int)s_bdSkipUv, (int)s_bdSkipS16);
     }
 
     /* the camera's turn and nothing of its position */
@@ -456,19 +586,29 @@ static Gfx *backdropDrawRt(Gfx *gdl)
         int32_t q;
         gSPVertex(gdl++, osVirtualToPhysical(vtx + i * 3), n * 3, 0);
         for (q = 0; q < n; q++) {
-            void *st = s_rt[s_rtOrd[i + q]].stand;
-            if (st != cur) {
+            if (skipTri[i + q])
+                continue;
+            {
+            const struct bdRt *brt = &s_rt[s_rtOrd[i + q]];
+            void *st = brt->stand;
+            if (st != cur || brt->wrapS != curWrapS || brt->wrapT != curWrapT) {
                 cur = st;
+                curWrapS = brt->wrapS;
+                curWrapT = brt->wrapT;
                 gDPPipeSync(gdl++);
                 gDPLoadTextureBlock(gdl++, st, G_IM_FMT_RGBA, G_IM_SIZ_16b, 32, 32, 0,
-                                    G_TX_WRAP, G_TX_WRAP, 5, 5, G_TX_NOLOD, G_TX_NOLOD);
+                                    G_TX_NOMIRROR | (curWrapS ? G_TX_WRAP : G_TX_CLAMP),
+                                    G_TX_NOMIRROR | (curWrapT ? G_TX_WRAP : G_TX_CLAMP),
+                                    5, 5, G_TX_NOLOD, G_TX_NOLOD);
             }
             gSP1Triangle(gdl++, q * 3, q * 3 + 1, q * 3 + 2, 0);
+            }
         }
     }
     gSPClearGeometryMode(gdl++, G_FOG | G_TEXTURE_GEN | G_TEXTURE_GEN_LINEAR);
     gSPSetGeometryMode(gdl++, G_ZBUFFER);
     gDPPipeSync(gdl++);
+    free(skipTri);
     return gdl;
 }
 

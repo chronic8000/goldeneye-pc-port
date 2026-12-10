@@ -14,6 +14,6 @@ char *LmpweaponsE[] = {
  "Lasers", //MPWEAPON_STR_0B
  "Golden Gun", //MPWEAPON_STR_0C
  "Throwing Knives", //MPWEAPON_STR_0D
- 0, //MPWEAPON_STR_0E
+ "Full Arsenal", //MPWEAPON_STR_0E (D1301: PORT Game.FullMpArsenal set)
  0 //MPWEAPON_STR_0F
 };

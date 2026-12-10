@@ -609,7 +609,7 @@ D631,FIXED,HD-pack picture join:,BUILT 2026-10-10 (feat/texpack-perf):
 D634,OPEN,Title-screen attract demo plays 2-3x too fast:,"FIX BUILT 2026-10-10, re-applied onto main 2026-10-18 (Rule 2 approved, D155 class); maintainer check vs 1964 owed"
 D635,?,The HD pack's font art IS keyed by the original glyph fingerprint:,MEASURED 2026-10-10 (offline; local-model probe + correction).
 D950,FIXED,XBLA texture importer marked experimental:,FIXED 2026-10-13 (fix/v070-xbla-experimental); headless-verified both paths
-D1115,FIXED,"Co-op: blowing the Facility gas tanks crashed the co-op client - client FATAL 0xc0000005 in sub_GAME_7F04B478+0x14 (Model.obj == NULL -> null ModelFileHeader),…",FIXED in code 2026-12-08 (netobj.c model->obj guard before objDeform); by-eye owed
+D1115,OPEN,"Co-op: blowing the Facility gas tanks crashed the co-op client - client FATAL 0xc0000005 in sub_GAME_7F04B478+0x14 (Model.obj == NULL -> null ModelFileHeader),…",OPEN P1 2026-10-23 (maintainer playtest; diagnosed with crash PC + disasm + NETOBJ transition counts; no patch landed yet)
 D1116,OPEN,Co-op: an orphaned host loses the co-op gates mid-stage and hangs in the retail music-state trap - host froze at set_missionstate+0x14008f680 = the while(1) tr…,"OPEN P1 2026-10-23 (diagnosed from the thread dump + disasm + the drop path; fix options written, no patch landed)"
 D1117,OPEN,Co-op: an orphaned host falls back to split-screen - the co-op stage is the 2P layout masked per machine by netplayHideSeatView() (netplay.c:3094 -> lv.c:1009)…,OPEN P2 2026-10-23 (by-eye symptom + code reading; pairs with D1116's gate latch)
 D1118,OPEN,Co-op: a thrown mine never flies on the thrower's own screen when the thrower is the client - D1072 H5 forces isSimOwner = FALSE for every object on the co-op…,OPEN P1 2026-10-23 (mechanism named; fix needs a Rule-2 decision + measurement)
@@ -742,12 +742,49 @@ D1245,FIXED,SELECT FILE HD barrel solid black after chroma key (N64 uses grey gr
 D1246,FIXED,Monitor option sometimes showed the wrong display as selected (cfg vs live SDL display),FIXED 2026-12-08 (port only:
 D1247,FIXED,MP character select: cannot go back after both lock in; KBM+one-pad seat shift missing on setup screens,FIXED 2026-12-08 (port:
 D1248,FIXED,XBLA HD: explosions / scorches / impacts / glass float in the sky near the prop (room-matrix vtx scale vs N64-unit verts),FIXED in code 2026-12-08 (#ifdef PORT; by-eye owed):
+D1253,FIXED,XBLA HD on: invisible walls / floating bullet holes (bg hit used HD verts without /vs),FIXED in code 2026-12-08 (#ifdef PORT; by-eye owed):
+D1254,FIXED,Bunker HD load → hard freeze (~1.8 s in):,FIXED in code 2026-12-09 (#ifdef PORT; by-eye owed):
+D1255,FIXED,XBLA HD chars: shovel faces after stage change (s_bodies keyed by stale header addr),FIXED in code 2026-12-09 (xblaChrRebindOnStageChange; by-eye owed)
+D1256,FIXED,Co-op: wire real held ITEM+PROP (was KF7 stand-in from D1252),FIXED in code 2026-12-09 (GE_ONLINE F_WEAP; by-eye owed)
+D1257,FIXED,D1232 chain: UTF-8 exe paths + romConvertEnsureSidecars returns 0 on failure,FIXED in code 2026-12-09 (port/ system/romconvert/romdata/rommod)
+D1258,FIXED,D1220: re-apply memallocstringtable after -level_NN boots,FIXED in code 2026-12-09 (#ifdef PORT boss.c; by-eye owed)
+D1259,FIXED,XBLA MP mission-select OHMSS thumbnails solid chroma green,FIXED 2026-12-09 (port:
+D1260,FIXED,XBLA HD MP levels: corridor-filling prop texture blobs / green pipes,FIXED in code 2026-12-09 (port:
+D1268,FIXED,XBLA front completion tick / menu icons upside down (missing V-flip on PNG export),FIXED 2026-12-10 (port:
+D1269,FIXED,Dam mountains still tiled:,FIXED 2026-12-10 (port:
+D1270,FIXED,Dam mountain peak spikes:,FIXED 2026-12-10 (port:
+D1271,FIXED,Dam mountain peak vertical smear:,FIXED 2026-12-10 (port:
+D1272,FIXED,"Dam props upside-down (metal crates, gas barrels):",FIXED 2026-12-10 (port:
+D1273,OPEN,Dam road/tunnel foil seam / heavy road tiling,OPEN (room picture batch; needs GE_XBROOMLOG at seam)
+D1274,FIXED,Dam runtime backdrop horizontal mid-seam / mirrored lower mountain half (D1271 V-wrap regression),FIXED 2026-12-10 (port:
+D1275,FIXED,Dam room rock/cliff V-wrap mirror when vtx-0 was not the UV maximum,FIXED 2026-12-10 (port:
+D1276,FIXED,Bunker 2 outdoor see-through snow / multi-tile UV pass-0 drop,FIXED 2026-12-10 (port:
+D1277,PARTIAL,Bunker 2 outdoor floating black sky planes / vertical smear,PARTIAL → see D1285 (SHADE zero rgb); by-eye owed
+D1278,FIXED,"XBLA indoor grey doorway voids (Facility, Bunker 2, all served stages):",FIXED in code 2026-12-10 (port:
+D1279,FIXED,Developer F10 menu (gated --devmenu / GE_DEVMENU / Debug.DevMenu):,FIXED in code 2026-12-10 (port:
+D1280,FIXED,Automated XBLA texture audit (GE_TEXAUDIT / tools_pc/texaudit.ps1 / $S/texaudit-report.txt),FIXED in code 2026-12-10 (port + tools_pc; log gate medium)
+D1281,FIXED,Whole-game XBLA audit sweep (PAL online):,FIXED in code 2026-12-10 (port + tools_pc; by-eye owed for Control drops / TexturePack)
+D1289,FIXED,Depot/Control triSingleTile borderline + fullaudit parser / backdrop per-frame counters,FIXED in code 2026-12-10 (port + tools_pc); room dropped baseline needed D1290
+D1290,FIXED,"Room/backdrop leaf drops after mirror retries (s16 UV overflow, not D1289 class)",FIXED in code 2026-12-10 (port; fullaudit 32 PASS / 0 FAIL; by-eye owed)
+D1291,FIXED,Surface black sky slabs:,FIXED in code 2026-12-10 (port; by-eye owed)
+D1292,PARTIAL,Shot 306 black sky boxes = HD room leaves; soft-key/opaque stencil,PARTIAL → soft-key reverted D1295; Surface root still open
+D1293,PARTIAL,Surface massive pipes/sky cards:,PARTIAL 2026-12-10 (port; by-eye owed)
+D1294,FIXED,"Window stays behind on launch; quit hangs ""Not Responding""",FIXED in code 2026-12-10 (port:
+D1295,FIXED,Global soft-key / opaque KeyStencil punched holes in dark HD textures,FIXED in code 2026-12-10 (port:
+D1296,FIXED,Surface/Bunker floating sky cards + solid-black opaques:,FIXED in code 2026-12-10 (port; by-eye owed —
+D1282,?,Facility vent/doorway featureless grey-teal texture planes sealing openings,FAILED by-eye 2026-12-10 (WRAP integer shift no-op; superseded by D1283)
+D1283,FIXED,Facility-wide grey/teal sealing planes:,FIXED in code 2026-12-10 (Dam-only clamp-cards); by-eye FAILED —
+D1284,FIXED,Facility sealing planes / voids:,FIXED in code 2026-12-10 (src/game/bg.c; by-eye owed)
 D1249,FIXED,Co-op client: session drop mid-stage → FATAL 0xc0000005 in chrlvTickAttack (null act_attack.animfloats); host sees broken split bottom,FIXED in code 2026-12-08 (GE_ONLINE / netchr.c + netplay.c); by-eye owed
-D1250,FIXED,Co-op mid-stage soft reconnect:,FIXED in code 2026-12-08 (GE_ONLINE reconnect + freeze/modal UI); by-eye owed
-D1251,FIXED,Reconnect modal solid colour blocks instead of text; co-op campaign respawn on unwalkable prop pads,FIXED in code 2026-12-08 (optionsoverlay Bank Gothic + startpad-prefer respawn); by-eye owed
-D1252,FIXED,Co-op client guards appear unarmed (held bits never create weapon props); NETSNAP fire=0,FIXED in code 2026-12-08 (netchr KF7 stand-in until wire carries ITEM id); by-eye owed
-D1253,FIXED,XBLA HD on: invisible walls / floating bullet holes (bg hit used HD verts without /vs),FIXED in code 2026-12-08 (#ifdef PORT bgBuildRoomVtxBounds + bgTestRayIntersectionInRoom); by-eye owed
-D1254,FIXED,Bunker HD load hard-freezes (~1.8 s in): kernel heartbeat + render STILL IN FRAME,FIXED in code 2026-12-09 (#ifdef PORT: D917 gfx-half guard + runaway DL abort + Adreno refuses exclusive FS); by-eye owed
+D1250,FIXED,Co-op mid-stage soft reconnect:,FIXED in code 2026-12-08 (GE_ONLINE / net.c + netplay.c); by-eye owed
+D1300,FIXED,Intro caption sticky (no flash) + placement; attract Zurich kept,FIXED in code 2026-12-10 (port; by-eye owed)
+D1301,PARTIAL,Full MP arsenal + dual-wield flags + 8P capacity / multi-peer,LANDED in code 2026-12-10 (port; by-eye owed)
+D1302,PARTIAL,Full Arsenal silenced PP7 + Natalya jungle/blue-dress roster + Dev weapon-set/give-all,LANDED in code 2026-12-10 (port; by-eye owed)
+D1303,PARTIAL,Themed MP weapon-set packs (PP7s/SMGs/rifles/…/variety) under FullMpArsenal,LANDED in code 2026-12-10 (port; by-eye owed)
+D1304,PARTIAL,Full arsenal On/Off on MP options screen (not F10 Dev/Game),LANDED in code 2026-12-10 (port; by-eye owed)
+D1305,PARTIAL,F10 Online host MP config (arsenal/weapons/stage/chars) + Start MP,LANDED in code 2026-12-10 (port; by-eye owed)
+D1306,PARTIAL,Configure+start hosted MP from F10 Online or in-game MP START,LANDED in code 2026-12-10 (port; by-eye owed)
+D1307,PARTIAL,Game.QoLSmarterAllies:,LANDED in code 2026-12-10 (port; by-eye owed)
 D607,OPEN,Address model unified into one header:,DONE 2026-10-07 (macos branch; Windows identity gate:
 D608,FIXED,D34 ANIM_DATA_x re-basing guard in assets/animationtable_data.h was __x86_64__-only:,"FIXED 2026-10-07 (macos branch; mechanical guard widening, arm64 link clean)"
 D609,FIXED,macOS arm64 SIGKILL at exec:,"FIXED 2026-10-07 (macos branch; probe-confirmed; arm64 keeps the 4 GiB pagezero, floor 11.0)"

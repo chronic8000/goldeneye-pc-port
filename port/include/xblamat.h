@@ -75,6 +75,12 @@ int32_t xbmMarkDecals(struct XbmTri *tris, int32_t num, const struct XbmGrid *g,
  * zero them as build() does, gebeanstage.c:3021) */
 void xbmClampCutouts(const struct XbmTri *tris, int32_t num, struct XbmPics *p);
 
+/* D938 / D1266 / D1269: Dab beanClampCards — clamp U and V when every triangle's
+ * UV is within one picture span (0..1); alpha not required (D1269: opaque cards).
+ * glassPic[t] skips glass panes. Sets clampU, clampV, clampShift; caller must
+ * provide p->clampU (and zero clampU first). */
+void xbmClampCards(const struct XbmTri *tris, int32_t num, struct XbmPics *p, const uint8_t *glassPic);
+
 /* compareTex as a sort of list[0..n) (indices into tris); stable total order */
 void xbmSort(const struct XbmTri *tris, const struct XbmPics *p, int32_t *list, int n, int cutoutsLast);
 

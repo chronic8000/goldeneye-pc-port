@@ -431,7 +431,11 @@ void lvlStageLoad(s32 stage)
                 s32 np = (s32)strtol(smp, NULL, 0);
                 const char *comma = strchr(smp, ',');
                 if (np < 2) np = 2;
+#ifdef PORT
+                if (np > MAX_PLAYER_COUNT) np = MAX_PLAYER_COUNT; /* D1301: up to 8 */
+#else
                 if (np > 4) np = 4;
+#endif
                 gamemode = GAMEMODE_MULTI;
                 /* D479: the file-select screen a real MP launch passes through
                  * sets selected_folder_num = -1 (front.c), so the stage load's
@@ -624,6 +628,9 @@ void lvlStageLoad(s32 stage)
          * doors, now that setup has made them. No-op off the route. */
         extern void xblaLevelDoorsReady(void);
         xblaLevelDoorsReady();
+        /* D1307: ally dodge sidecar — ChrRecord pointers are stage-local. */
+        extern void qolAlliesStageReset(void);
+        qolAlliesStageReset();
     }
 #endif
     alloc_explosion_smoke_casing_scorch_impact_buffers();

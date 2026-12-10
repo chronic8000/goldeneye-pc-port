@@ -5734,13 +5734,36 @@ void bgRoomCalcBB(s32 room) // canonical name
     limits.maxZ = -0x7fff;
 
 #ifdef PORT
-    /* D441 (#107, italoarruda): the induction variable is a full host pointer;
-     * an (s32) bound sign-extends/truncates above 2 GiB, the loop never runs and
-     * the room keeps an inverted bounding box. Same byte arithmetic. */
-    for (; vertices < (Vtx *) ((uintptr_t) g_BgRoomInfo[room].vertices + g_BgRoomInfo[room].usize_point_index_binary); vertices++)
+    /* D1284 / D1253 sibling: HD room verts are room-local * portXblaRoomVtxScale;
+     * the room matrix divides by vs for draw. Room AABBs must use file units or
+     * minbounds/maxbounds inflate by vs (Facility stageVs=8 → ~8x boxes), which
+     * breaks portal-adjacent visibility and reads as sealing planes / voids. */
+    {
+        f32 vs = 1.0f;
+        if (portXblaRoomsActive()) {
+            vs = portXblaRoomVtxScale(room);
+            if (vs <= 0.0f)
+                vs = 1.0f;
+        }
+        /* D441 (#107, italoarruda): the induction variable is a full host pointer;
+         * an (s32) bound sign-extends/truncates above 2 GiB, the loop never runs and
+         * the room keeps an inverted bounding box. Same byte arithmetic. */
+        for (; vertices < (Vtx *) ((uintptr_t) g_BgRoomInfo[room].vertices + g_BgRoomInfo[room].usize_point_index_binary); vertices++)
+        {
+            for (j = 0; j < 3; j++)
+            {
+                s16 ob = ((s16 *) vertices)[j];
+                s16 o = (vs != 1.0f) ? (s16)((f32)ob / vs) : ob;
+
+                if (o < limits.min[j])
+                    limits.min[j] = o;
+                if (limits.max[j] < o)
+                    limits.max[j] = o;
+            }
+        }
+    }
 #else
     for (; vertices < (Vtx *) ((s32) g_BgRoomInfo[room].vertices + g_BgRoomInfo[room].usize_point_index_binary); vertices++)
-#endif
     {
         for (j = 0; j < 3; j++)
         {
@@ -5755,6 +5778,7 @@ void bgRoomCalcBB(s32 room) // canonical name
             }
         }
     }
+#endif
 
     g_BgRoomInfo[room].minbounds.x = roomdata->pos.x + limits.minX;
     g_BgRoomInfo[room].minbounds.y = roomdata->pos.y + limits.minY;

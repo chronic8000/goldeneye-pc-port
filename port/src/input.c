@@ -2518,6 +2518,7 @@ static unsigned inputComputePadSlot(int idx, signed char *stick_x, signed char *
         return 0;
     }
 
+#ifdef GE_ONLINE
     /* D1250: while a mid-stage reconnect is in progress, seat 0 stays neutral
      * so the local player cannot keep moving during the soft-rejoin pause. */
     if (idx == 0 && netplayRejoinActive()) {
@@ -2526,6 +2527,7 @@ static unsigned inputComputePadSlot(int idx, signed char *stick_x, signed char *
         if (stick_y) *stick_y = 0;
         return 0;
     }
+#endif
 
     if (idx == 0 && optionsOverlayIsOpen()) {
         const Uint8 *overlayKs = SDL_GetKeyboardState(NULL);

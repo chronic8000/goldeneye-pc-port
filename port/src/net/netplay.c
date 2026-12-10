@@ -44,6 +44,7 @@
 #include "random.h"        /* D1079: randomGetNext / randomSetSeed (the stage RNG sync) */
 #include "front.h"         /* D1067: the MP start state (gamemode, selected_stage, ...) */
 #include "mpstages.h"      /* D1067: mpStagesTable (stage id -> table index) */
+#include "mp_weapon.h"     /* D1306: preserve get/setMPWeaponSet across launch */
 #include "mpmenu.h"        /* D1070: mpCalculateAwards, g_gameOverFlag */
 #include "joy.h"           /* the playback seam: struct contsample, CONTSAMPLE_LEN */
 #include "player.h"        /* g_playerPointers, getPlayerCount */
@@ -2758,10 +2759,26 @@ static int netplayLaunchMpStageInner(s32 stageId)
 {
     s32 i, n = mpStagesCount(), idx = -1;
     struct mp_stage_setup *tbl = mpStagesTable();
+    s32 keepChar[MAX_PLAYER_COUNT];
+    s32 keepWep = getMPWeaponSet();
+    s32 seats;
 
     for (i = 0; i < n; i++) {
         if (tbl[i].stage_id == stageId) { idx = i; break; }
     }
+    for (i = 0; i < MAX_PLAYER_COUNT; i++)
+        keepChar[i] = player_char[i];
+
+    /* D1301: host + accepted remotes (capped at NET_PLAYER_CAPACITY). */
+    {
+        extern int netServerPeerCount(void);
+        seats = 1 + netServerPeerCount();
+    }
+    if (seats < 2)
+        seats = 2;
+    if (seats > NET_PLAYER_CAPACITY)
+        seats = NET_PLAYER_CAPACITY;
+
     /* D1073: a co-op session launches a campaign stage through the same
      * front-end start path; the setup load then takes the 1P arm via
      * netCoopSoloSetup(). Campaign ids shared with the MP table (Facility,
@@ -2769,15 +2786,15 @@ static int netplayLaunchMpStageInner(s32 stageId)
     if (netCoopRequested() && netCoopStageIsCampaign(stageId)) {
         gamemode = GAMEMODE_MULTI;
         npFolderClear();
-        init_mp_options_for_scenario(2);
+        init_mp_options_for_scenario(seats);
         MP_stage_selected = 0;
         selected_stage = stageId;
         set_selected_difficulty((DIFFICULTY)netCoopDifficulty());
         briefingpage = -1;
         frontChangeMenu(MENU_RUN_STAGE, 1);
         sysLogPrintf(LOG_NOTE,
-            "netplay: launching co-op stage %d difficulty %d (solo setup, 2P)",
-            (int)stageId, netCoopDifficulty());
+            "netplay: launching co-op stage %d difficulty %d (solo setup, %dP)",
+            (int)stageId, netCoopDifficulty(), (int)seats);
         return 0;
     }
     if (idx < 0) {
@@ -2788,32 +2805,33 @@ static int netplayLaunchMpStageInner(s32 stageId)
     }
     gamemode = GAMEMODE_MULTI;
     npFolderClear();                 /* no Bond file's options (D479) */
-    init_mp_options_for_scenario(2);
+    init_mp_options_for_scenario(seats);
+    /* D1306: keep host/F10 weapon set + character picks across init. */
+    setMPWeaponSet(keepWep);
+    for (i = 0; i < MAX_PLAYER_COUNT; i++) {
+        if (keepChar[i] >= 0)
+            player_char[i] = keepChar[i];
+    }
     MP_stage_selected = idx;
     selected_stage = stageId;
     briefingpage = -1;
     frontChangeMenu(MENU_RUN_STAGE, 1);
     sysLogPrintf(LOG_NOTE,
-        "netplay: launching MP stage %d (table index %d) for the 2P "
-        "session", (int)stageId, (int)idx);
+        "netplay: launching MP stage %d (table index %d) for the %dP "
+        "session (weapons %d)", (int)stageId, (int)idx, (int)seats, (int)keepWep);
     return 0;
 }
 
-/* Both seats are Bond (maintainer 2026-10-21, "both can just be Bond by
- * default"): the MP character table index 0 is Bond; the setup's default
- * would give seat 1 Natalya. Re-pinned every frame of a live session, so
- * the MP character select (and init_mp_options_for_scenario's default)
- * cannot change what the stage load reads. Syncing a chosen character is
- * a residual (D1067). */
+/* Co-op: both seats Bond + Normal handicap (D1081). Free MP: leave
+ * player_char alone so in-game / F10 picks at launch stick (D1306). */
 static void npPinBondChars(void)
 {
+    if (!netCoopRequested())
+        return;
     /* D1081: init_mp_options_for_scenario only seeds player_handicap[i] = 5
-     * ("Health +0 (Normal)", damage modifier 1.0) while player_char[i] is
-     * still -1 -- and the pin below has already set it to 0 by launch time,
-     * so the seeding was skipped and player_handicap stayed 0 = table[0]
-     * "Health -10 (Hero)": every hit on a player was x10 (GE_NETCOOPDMG
-     * showed amt 0.0625 -> dmg 0.625). Co-op: both seats Normal. */
-    if (netCoopRequested() && (player_handicap[0] != 5 || player_handicap[1] != 5)) {
+     * while player_char[i] is still -1 -- pin Bond early so seeding was
+     * skipped and handicap stayed 0 = Hero (x10 damage). Co-op: Normal. */
+    if (player_handicap[0] != 5 || player_handicap[1] != 5) {
         sysLogPrintf(LOG_NOTE,
             "netplay: co-op seats pinned to Normal health handicap (was %d/%d)",
             (int)player_handicap[0], (int)player_handicap[1]);

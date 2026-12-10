@@ -77,6 +77,12 @@ void xblLeafEmit(struct XblLeaf *l, uintptr_t w0, uintptr_t w1);
 int xblLeafWrite(struct XblLeaf *l, const struct XbmTri *tris, int32_t *list, int32_t num,
                  const struct XblLeafParams *p, int32_t *dropped);
 
+/* D1282: single-tile UV-window middle retries since last reset (Facility solid planes). */
+void xblLeafUvRetryReset(void);
+int32_t xblLeafUvRetryCount(void);
+void xblLeafDropReset(void);
+void xblLeafDropSnapshot(int32_t *pos, int32_t *uv);
+
 /* Big-endian room words: the leaf's Vtx appended to vbuf (16 bytes each, at
  * byte offset vbase0 = vbuf's length before), G_VTX w1 = 0x0E000000 + offset.
  * Every w1 must fit 32 bits (the room callbacks emit texnums, not pointers).

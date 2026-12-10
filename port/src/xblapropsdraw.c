@@ -43,7 +43,69 @@ extern double floor(double);
 extern float sqrtf(float);
 extern float floorf(float);
 extern float fabsf(float);
+extern float roundf(float);
+extern int atoi(const char *nptr);
 extern void *xblaArenaAlloc(size_t n);   /* xblaarena.c: >= 4 GiB, GBI-safe */
+
+#define XBP_VS_MAX 256.0f   /* D1261 / D1009: finest s16 corner unit for props */
+
+/* D1261 / D1262: power-of-two vtx scale like xblalevelgame.c room leaves (no
+ * character XBC_UNIT floor — that over-scaled large outdoor props past s16). */
+static float xbpChooseVtxScaleMaxabs(float maxabs)
+{
+    float vs = 1.0f;
+    const char *cap;
+
+    if (GE_ENVFLAG("GE_XBNOVSCALE") || maxabs < 1.0f)
+        return 1.0f;
+    cap = GE_ENVSTR("GE_XBVSMAX");
+    {
+        const float vsmax = cap ? (float)atoi(cap) : XBP_VS_MAX;
+        while (vs < XBP_VS_MAX && vs * 2.0f <= vsmax && maxabs * vs * 2.0f < 32000.0f)
+            vs *= 2.0f;
+    }
+    return vs;
+}
+
+static float xbpMaxAbsFromLists(const struct XbmTri *tris, const int32_t *li, int n)
+{
+    float maxabs = 1.0f;
+    int i, v, k;
+
+    if (!tris || !li || n <= 0)
+        return maxabs;
+    for (i = 0; i < n; i++) {
+        const struct XbmTri *t = &tris[li[i]];
+        for (v = 0; v < 3; v++)
+            for (k = 0; k < 3; k++) {
+                const float a = fabsf(t->pos[v][k]) + 3.0f;
+                maxabs = a > maxabs ? a : maxabs;
+            }
+    }
+    return maxabs;
+}
+
+static float xbpChooseVtxScaleLists(const struct XbmTri *tris, const int32_t *opa, int nopa, const int32_t *xlu, int nxlu)
+{
+    float maxabs = 1.0f, a;
+
+    a = xbpMaxAbsFromLists(tris, opa, nopa);
+    maxabs = a > maxabs ? a : maxabs;
+    a = xbpMaxAbsFromLists(tris, xlu, nxlu);
+    maxabs = a > maxabs ? a : maxabs;
+    return xbpChooseVtxScaleMaxabs(maxabs);
+}
+
+static float *xbpUnitMtx(float inv)
+{
+    float *m = (float *)xblaArenaAlloc(sizeof(float) * 16);
+    if (!m)
+        return NULL;
+    memset(m, 0, sizeof(float) * 16);
+    m[0] = m[5] = m[10] = inv;
+    m[15] = 1.0f;
+    return m;
+}
 
 #define XBP_MAXMODELS 256   /* every xblaproptable.h row (184), kept across levels */
 #define XBP_MAXPICS 32
@@ -99,6 +161,13 @@ struct XbpModel {
 
 static struct XbpModel s_models[XBP_MAXMODELS];
 static int s_nmodels;
+static int32_t s_propLeafDropped; /* D1285 full-audit: leaf rejects across all HD props this stage */
+
+void portXblaPropAuditSnapshot(int32_t *dropped)
+{
+    if (dropped)
+        *dropped = s_propLeafDropped;
+}
 static int s_on = -1;
 static int s_bindStage = -1;
 extern s32 lvlGetCurrentStageToLoad(void);
@@ -117,6 +186,7 @@ static void xbpRebindOnStageChange(void)
     if (stage == s_bindStage)
         return;
     s_bindStage = stage;
+    s_propLeafDropped = 0;
     for (k = 0; k < s_nmodels; k++) {
         if (s_models[k].state != 1)
             continue;
@@ -613,6 +683,7 @@ static int xbpScreenFitPicture(const struct XbTex *tex, const float p[3][2], con
     w = tex->w;
     h = tex->h;
     xbtfBleedCutout(rgba, (uint32_t)w, (uint32_t)h);
+    xbtfKeyAttractChroma(rgba, w, h);
     /* Dab's rows are the picture's bottom first (beanDecodeTexture) */
     for (r = 0; r < h / 2; r++)
         for (c = 0; c < w * 4; c++) {
@@ -1276,25 +1347,119 @@ static void xbpGunParts(const void *obj, const char *filename, const struct XbPr
 }
 
 /* one HD list: its own G_MTX, the opaque leaf, the translucent leaf */
+static void xbpScaleTriLists(struct XbmTri *tris, const int32_t *li, int n, float k)
+{
+    int i, v, q;
+
+    if (!tris || !li || n <= 0 || k == 1.0f)
+        return;
+    for (i = 0; i < n; i++) {
+        struct XbmTri *t = &tris[li[i]];
+        for (v = 0; v < 3; v++)
+            for (q = 0; q < 3; q++)
+                t->pos[v][q] *= k;
+    }
+}
+
+struct XbpVtxFit {
+    float vs;
+    float shrink;
+    int valid;
+};
+
+static void xbpVtxFitOf(struct XbpVtxFit *out, struct XbmTri *tris, const int32_t *opa, int nopa, const int32_t *xlu, int nxlu)
+{
+    float mxabs, ma2;
+
+    memset(out, 0, sizeof(*out));
+    out->vs = xbpChooseVtxScaleLists(tris, opa, nopa, xlu, nxlu);
+    mxabs = xbpMaxAbsFromLists(tris, opa, nopa);
+    ma2 = xbpMaxAbsFromLists(tris, xlu, nxlu);
+    if (ma2 > mxabs)
+        mxabs = ma2;
+    out->shrink = mxabs * out->vs > 32700.0f ? 32700.0f / (mxabs * out->vs) : 1.0f;
+    out->valid = 1;
+}
+
 static Gfx *xbpEmit(struct XbmTri *tris, int32_t *opa, int nopa, int32_t *xlu, int nxlu, struct XblLeafParams *lp,
-                    const Gfx *mtxcmd, int32_t *dropped, int *nvtx, int zmode)
+                    const Gfx *mtxcmd, int32_t *dropped, int *nvtx, int zmode, const struct XbpVtxFit *vfit)
 {
     struct XblLeaf lo, lx;
-    Gfx head[8], *h = head, *gdl, *g;
+    struct XblLeafParams lpl = *lp;
+    Gfx head[12], *h = head, *gdl, *g;
     Vtx *vtx;
+    float vs;
+    float shrink;
+    int unitMtx;
 
+    if (vfit && vfit->valid) {
+        vs = vfit->vs;
+        shrink = vfit->shrink;
+    } else {
+        float mxabs = xbpMaxAbsFromLists(tris, opa, nopa);
+        const float ma2 = xbpMaxAbsFromLists(tris, xlu, nxlu);
+        vs = xbpChooseVtxScaleLists(tris, opa, nopa, xlu, nxlu);
+        shrink = 1.0f;
+        if (ma2 > mxabs)
+            mxabs = ma2;
+        if (mxabs * vs > 32700.0f)
+            shrink = 32700.0f / (mxabs * vs);
+    }
+    unitMtx = (vs * shrink) != 1.0f;
+
+    if (shrink != 1.0f) {
+        float mxlog = xbpMaxAbsFromLists(tris, opa, nopa);
+        const float ma2log = xbpMaxAbsFromLists(tris, xlu, nxlu);
+        xbpScaleTriLists(tris, opa, nopa, shrink);
+        xbpScaleTriLists(tris, xlu, nxlu, shrink);
+        if (GE_ENVFLAG("GE_XBPROPLOG")) {
+            if (ma2log > mxlog)
+                mxlog = ma2log;
+            sysLogPrintf(LOG_NOTE, "xblaprops: leaf coord shrink %.4f (maxabs %.0f, vs %.0f) for s16 fit (D1263)", (double)shrink,
+                         (double)mxlog, (double)vs);
+        }
+    }
+
+    lpl.vscale = vs;
+    if (GE_ENVFLAG("GE_XBPROPLOG") && vs > 1.0f)
+        sysLogPrintf(LOG_NOTE, "xblaprops: vtx write scale 1/%.0f (%d+%d tris in leaf, D1261/D1262)", vs, nopa, nxlu);
     xblLeafInit(&lo);
     xblLeafInit(&lx);
-    lp->xlu = 0;
-    xblLeafWrite(&lo, tris, opa, nopa, lp, dropped);
-    lp->xlu = 1;
-    xblLeafWrite(&lx, tris, xlu, nxlu, lp, dropped);
+    lpl.xlu = 0;
+    {
+        const int32_t d0 = dropped ? *dropped : 0;
+        xblLeafWrite(&lo, tris, opa, nopa, &lpl, dropped);
+        lpl.xlu = 1;
+        xblLeafWrite(&lx, tris, xlu, nxlu, &lpl, dropped);
+        if (dropped)
+            s_propLeafDropped += *dropped - d0;
+    }
     if (lo.oom || lx.oom || lo.ncmd + lx.ncmd == 0) {
+        if (shrink != 1.0f) {
+            const float unsh = 1.0f / shrink;
+            xbpScaleTriLists(tris, opa, nopa, unsh);
+            xbpScaleTriLists(tris, xlu, nxlu, unsh);
+        }
         xblLeafFree(&lo);
         xblLeafFree(&lx);
         return NULL;
     }
     *h++ = *mtxcmd;
+    if (unitMtx) {
+        const float sc = 1.0f / (vs * shrink);
+        float *um = xbpUnitMtx(sc);
+        if (!um) {
+            if (shrink != 1.0f) {
+                const float unsh = 1.0f / shrink;
+                xbpScaleTriLists(tris, opa, nopa, unsh);
+                xbpScaleTriLists(tris, xlu, nxlu, unsh);
+            }
+            xblLeafFree(&lo);
+            xblLeafFree(&lx);
+            return NULL;
+        }
+        gSPMatrix(h++, um, G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH | G_MTX_FLOATS);   /* D1261 */
+    }
     if (zmode == 2) {   /* D1002: G_CLEAR_DEPTH_EXT (port/fast3d/gbiex.h) */
         h->words.w0 = (uintptr_t)0x44 << 24;
         h->words.w1 = 0;
@@ -1305,9 +1470,14 @@ static Gfx *xbpEmit(struct XbmTri *tris, int32_t *opa, int nopa, int32_t *xlu, i
     gDPPipeSync(h++);
     gDPSetTextureLOD(h++, G_TL_TILE);
     gSPTexture(h++, 0xFFFF, 0xFFFF, 0, G_TX_RENDERTILE, G_ON);
-    gdl = (Gfx *)xblaArenaAlloc(((size_t)(h - head) + (size_t)lo.ncmd + (size_t)lx.ncmd + 1) * sizeof(Gfx));
+    gdl = (Gfx *)xblaArenaAlloc(((size_t)(h - head) + (size_t)lo.ncmd + (size_t)lx.ncmd + (size_t)unitMtx + 1) * sizeof(Gfx));
     vtx = (Vtx *)xblaArenaAlloc(((size_t)lo.nvtx + (size_t)lx.nvtx + 1) * sizeof(Vtx));
     if (!gdl || !vtx) {
+        if (shrink != 1.0f) {
+            const float unsh = 1.0f / shrink;
+            xbpScaleTriLists(tris, opa, nopa, unsh);
+            xbpScaleTriLists(tris, xlu, nxlu, unsh);
+        }
         xblLeafFree(&lo);
         xblLeafFree(&lx);
         return NULL;
@@ -1322,9 +1492,16 @@ static Gfx *xbpEmit(struct XbmTri *tris, int32_t *opa, int nopa, int32_t *xlu, i
         xblLeafToGfx(&lx, (uintptr_t (*)[2])g, (struct XblVtx *)vtx + lo.nvtx);
     else
         gSPEndDisplayList(g);
+    if (unitMtx)
+        gSPPopMatrix(g++, G_MTX_MODELVIEW);
     *nvtx += lo.nvtx + lx.nvtx;
     xblLeafFree(&lo);
     xblLeafFree(&lx);
+    if (shrink != 1.0f) {
+        const float unsh = 1.0f / shrink;
+        xbpScaleTriLists(tris, opa, nopa, unsh);
+        xbpScaleTriLists(tris, xlu, nxlu, unsh);
+    }
     return gdl;
 }
 
@@ -1676,14 +1853,14 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                     sysLogPrintf(LOG_NOTE, "xblaprops: %s: picture %d is the release's magenta placeholder, painted %06x (D933)",
                                  filename, m.tex[i], (unsigned)paint);
             }
-            /* props bind top row first, v as is (no flip). D934: a glass pane
-             * is never keyed and takes alpha 119 when it has none */
+            /* D1272: same CAFF bottom-row-first decode + flipv leaf path as rooms
+             * (xblalevelgame.c). Walletbond folder PNGs are a separate export (D1268). */
             if (m.tex[i] >= 0 && texs && m.tex[i] < ntexAll) {
                 const int dec = ph && sub >= 0 ? sub : m.tex[i];
                 const int glass = m.glass && (uint32_t)dec < m.nglass && (m.glass[dec] & 1);
                 const int keyable = xbpBlendedOnly(&m, m.tex[i]) && !(m.glass && (uint32_t)m.tex[i] < m.nglass && (m.glass[m.tex[i]] & 1));
                 got = xblaPicFromTexEx(&texs[m.tex[i]], ph && sub >= 0 ? &texs[sub] : NULL, ph && sub < 0 ? (int32_t)paint : -1,
-                                       keyable, 0, glass, &pic);
+                                       keyable, 1, glass, &pic);
                 if (glass)
                     sysLogPrintf(LOG_NOTE, "xblaprops: %s: picture %d is a glass pane%s (D934)", filename, dec,
                                  (m.glass[dec] & 2) ? ", tinted" : "");
@@ -1906,39 +2083,20 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
         xbmGridFree(&grid);
     }
     xbmClampCutouts(tris, ntri, &pics);
-    /* D938, Dab beanClampCards (gebean.c:7342): a cut-out picture laid once
-     * across its triangles - every UV within 0 to 1, a 64th of slack - is
-     * sampled clamped; repeating, the filter at a card's edge read the
-     * opposite edge (Jungle's vine tree: a row of vine tops as dark dashes
-     * under every card). Glass is left repeating. */
+    memset(clampU, 0, sizeof(clampU));
+    pics.clampU = clampU;
     {
-        uint8_t inside[XBP_MAXPICS], used[XBP_MAXPICS];
-        const float slack = 1.0f / 64.0f;
-        int v, q;
-        memset(inside, 1, sizeof(inside));
-        memset(used, 0, sizeof(used));
-        memset(clampU, 0, sizeof(clampU));
-        for (i = 0; i < (uint32_t)ntri; i++) {
-            const int t = tris[i].tex;
-            if (t < 0 || t >= npics)
-                continue;
-            used[t] = 1;
-            for (v = 0; v < 3; v++)
-                for (q = 0; q < 2; q++)
-                    if (tris[i].uv[v][q] < -slack || tris[i].uv[v][q] > 1.0f + slack)
-                        inside[t] = 0;
+        uint8_t gls[XBP_MAXPICS];
+        int gp;
+        memset(gls, 0, sizeof(gls));
+        for (gp = 0; gp < npics; gp++) {
+            const int ord = pord[gp];
+            if (m.glass && ord >= 0 && (uint32_t)ord < m.nglass && (m.glass[ord] & 1))
+                gls[gp] = 1;
         }
-        for (p = 0; p < npics; p++) {
-            const int ord = pord[p];
-            const int glassp = m.glass && ord >= 0 && (uint32_t)ord < m.nglass && (m.glass[ord] & 1);
-            if (used[p] && inside[p] && alpha[p] && !glassp) {
-                clampU[p] = 1;
-                clampV[p] = 1;
-                clampShift[p] = 0;
-                ncards++;
-            }
-        }
-        pics.clampU = clampU;
+        xbmClampCards(tris, ntri, &pics, gls);
+        for (p = 0; p < npics; p++)
+            ncards += clampU[p];
     }
     /* Dab gebeanstage.c:1595: translucent pictures and fading tris in the xlu leaf */
     for (i = 0; i < (uint32_t)ntri; i++) {
@@ -1947,6 +2105,9 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
         else
             opa[nopa++] = (int32_t)i;
     }
+    {
+        struct XbpVtxFit vfit;
+        xbpVtxFitOf(&vfit, tris, opa, nopa, xlu, nxlu);
 
     /* combiner TEXEL0 x SHADE (cycle 2 passes it) for every picture; render
      * mode as fields (propModes), so the node's fog blender stays */
@@ -1954,6 +2115,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
     bc.clampU = clampU;
     memset(&lp, 0, sizeof(lp));
     lp.pics = &pics;
+    lp.flipv = 1;
     lp.propModes = 1;
     {
         Gfx cc[1];
@@ -1999,7 +2161,9 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
             } else
                 mixed += pv[0] || pv[1] || pv[2];
         }
-        if (P.n && !gun && GE_ENVFLAG("GE_XBROOMLOG") && (!strcmp(filename, "Pdoor_eyelidZ") || !strcmp(filename, "Pdoor_irisZ"))) {
+        if (P.n && !gun && (GE_ENVFLAG("GE_XBPROPLOG")
+                            || (GE_ENVFLAG("GE_XBROOMLOG")
+                                && (!strcmp(filename, "Pdoor_eyelidZ") || !strcmp(filename, "Pdoor_irisZ"))))) {
             /* D1014: each leaf's GoldenEye geometry vs the HD leaf, both in the part's own space (the matrix the
              * game turns it by): where the boxes' centres and sizes differ, the leaf turns about the wrong point */
             int g2;
@@ -2036,6 +2200,51 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                                  (double)((hlo[2] + hhi[2]) * 0.5f), (double)(hhi[0] - hlo[0]), (double)(hhi[1] - hlo[1]),
                                  (double)(hhi[2] - hlo[2]));
             }
+        }
+        if (!gun && GE_ENVFLAG("GE_XBPROPLOG") && obj && bodymtx >= 0 && tp) {
+            /* D1014 / D1261: body-list GoldenEye box vs fitted HD (matrix %d space) */
+            static ModelNode *lognodes[XBP_MAXNODES];
+            const int lnn = xbpNodes(obj, lognodes, XBP_MAXNODES);
+            float glo[3] = { 1e30f, 1e30f, 1e30f }, ghi[3] = { -1e30f, -1e30f, -1e30f };
+            float hlo[3] = { 1e30f, 1e30f, 1e30f }, hhi[3] = { -1e30f, -1e30f, -1e30f };
+            int lk, nv2, nh = 0, v2, k2;
+            for (lk = 0; lk < lnn; lk++) {
+                const ModelNode *dn = lognodes[lk];
+                const union ModelRoData *rd;
+                const Vertex *vx;
+                int pm;
+                if ((dn->Opcode & 0xff) != MODELNODE_OPCODE_DLCOLLISION)
+                    continue;
+                rd = dn->Data;
+                pm = xbpListMtx(xbpResolve(rd->DisplayListCollisions.Primary, rd->DisplayListCollisions.BaseAddr), NULL);
+                if (pm != bodymtx)
+                    continue;
+                vx = (const Vertex *)xbpResolve(rd->DisplayListCollisions.Vertices, rd->DisplayListCollisions.BaseAddr);
+                for (nv2 = 0; vx && nv2 < (int)rd->DisplayListCollisions.numVertices; nv2++) {
+                    const float c3[3] = { vx[nv2].coord.x, vx[nv2].coord.y, vx[nv2].coord.z };
+                    for (k2 = 0; k2 < 3; k2++) {
+                        glo[k2] = c3[k2] < glo[k2] ? c3[k2] : glo[k2];
+                        ghi[k2] = c3[k2] > ghi[k2] ? c3[k2] : ghi[k2];
+                    }
+                }
+            }
+            for (i = 0; i < (uint32_t)ntri; i++)
+                if (tp[i] == 0) {
+                    nh++;
+                    for (v2 = 0; v2 < 3; v2++)
+                        for (k2 = 0; k2 < 3; k2++) {
+                            hlo[k2] = tris[i].pos[v2][k2] < hlo[k2] ? tris[i].pos[v2][k2] : hlo[k2];
+                            hhi[k2] = tris[i].pos[v2][k2] > hhi[k2] ? tris[i].pos[v2][k2] : hhi[k2];
+                        }
+                }
+            if (nh && ghi[0] > glo[0])
+                sysLogPrintf(LOG_NOTE,
+                             "xblaprops: %s body (matrix %d): GE size %.0f %.0f %.0f; HD (%d tris) size %.0f %.0f %.0f; ratio %.3f %.3f %.3f (D1261)",
+                             filename, bodymtx, (double)(ghi[0] - glo[0]), (double)(ghi[1] - glo[1]), (double)(ghi[2] - glo[2]), nh,
+                             (double)(hhi[0] - hlo[0]), (double)(hhi[1] - hlo[1]), (double)(hhi[2] - hlo[2]),
+                             (double)((hhi[0] - hlo[0]) / (ghi[0] - glo[0] > 1.0f ? ghi[0] - glo[0] : 1.0f)),
+                             (double)((hhi[1] - hlo[1]) / (ghi[1] - glo[1] > 1.0f ? ghi[1] - glo[1] : 1.0f)),
+                             (double)((hhi[2] - hlo[2]) / (ghi[2] - glo[2] > 1.0f ? ghi[2] - glo[2] : 1.0f)));
         }
         if (gun && !P.n) {
             sysLogPrintf(LOG_NOTE, "xblaprops: %s: no bone found a group of the model; kept N64 (D1002)", filename);
@@ -2086,7 +2295,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                     gDPSetCombineLERP(ccg, TEXEL0, 0, SHADE, 0, TEXEL0, 0, SHADE, 0, 0, 0, 0, COMBINED, 1, COMBINED, PRIMITIVE, COMBINED);
                     lpg.cc[0] = lpg.ccAlpha[0] = (uint32_t)ccg[0].words.w0;
                     lpg.cc[1] = lpg.ccAlpha[1] = (uint32_t)ccg[0].words.w1;
-                    e->glassgdl = xbpEmit(tris, so, 0, sx, nsg, &lpg, &bodycmd, &dropped, &nvtx, 0);
+                    e->glassgdl = xbpEmit(tris, so, 0, sx, nsg, &lpg, &bodycmd, &dropped, &nvtx, 0, &vfit);
                     if (e->glassgdl)
                         sysLogPrintf(LOG_NOTE, "xblaprops: %s: %d glass pane triangles in a list of their own, fading with the game's pane opacity (D1017)", filename, nsg);
                 }
@@ -2155,7 +2364,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                             pord[pr] = -1; pcls[pr] = XBLAPIC_OPAQUE;
                             pr2.n = npics + 1;
                             lpr.pics = &pr2;
-                            tg = xbpEmit(rt, so, 0, ri, nr, &lpr, &bodycmd, &dropped, &nvtx, 0);
+                            tg = xbpEmit(rt, so, 0, ri, nr, &lpr, &bodycmd, &dropped, &nvtx, 0, NULL);
                             pstand[pr] = saveStand;
                             if (tg) {
                                 Gfx *wr = (Gfx *)xblaArenaAlloc(8 * sizeof(Gfx)), *w = wr;
@@ -2203,7 +2412,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                 if (gun && grp == 0)
                     continue;
                 one = xbpEmit(tris, so, nso, sx, nsx, &lp, grp ? &P.cmd[grp - 1] : &bodycmd, &dropped, &nvtx,
-                              !gun ? 0 : grp - 1 == e->clearpart ? 2 : 1);
+                              !gun ? 0 : grp - 1 == e->clearpart ? 2 : 1, &vfit);
                 if (grp == 0) {
                     gdl = one;
                     if (!gdl) {
@@ -2235,7 +2444,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                             gDPSetCombineLERP(cct, 0, 0, 0, ENVIRONMENT, 0, 0, 0, PRIMITIVE, 0, 0, 0, ENVIRONMENT, 0, 0, 0, PRIMITIVE);
                             lpt.cc[0] = lpt.ccAlpha[0] = (uint32_t)cct[0].words.w0;
                             lpt.cc[1] = lpt.ccAlpha[1] = (uint32_t)cct[0].words.w1;
-                            tg = xbpEmit(tris, so, 0, st, nst, &lpt, &bodycmd, &dropped, &nvtx, 0);
+                            tg = xbpEmit(tris, so, 0, st, nst, &lpt, &bodycmd, &dropped, &nvtx, 0, &vfit);
                             if (tg) {
                                 /* the prop leaf sets no environment colour (the game's mode did, white): this wrapper sets the tint,
                                  * then the list; the primitive alpha is left as the game set it */
@@ -2272,7 +2481,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                         for (i = 0; i < (uint32_t)nxlu; i++)
                             if (tp[xlu[i]] == grp && tcls[xlu[i]] == 1)
                                 sx[nrx++] = xlu[i];
-                        rl = nr + nrx ? xbpEmit(tris, so, nr, sx, nrx, &lp, &P.cmd[grp - 1], &dropped, &nvtx, 1) : NULL;
+                        rl = nr + nrx ? xbpEmit(tris, so, nr, sx, nrx, &lp, &P.cmd[grp - 1], &dropped, &nvtx, 1, &vfit) : NULL;
                         if (rl) {
                             Gfx *with = (Gfx *)xblaArenaAlloc(3 * sizeof(Gfx)), *w = with;
                             if (with) {
@@ -2304,7 +2513,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
                                 if (tp[xlu[i]] == grp && tcls[xlu[i]] == cls)
                                     sx[nx2++] = xlu[i];
                             if (ns + nx2)
-                                slv[cls - 1] = xbpEmit(tris, so, ns, sx, nx2, &lp, &P.cmd[grp - 1], &dropped, &nvtx, 1);
+                                slv[cls - 1] = xbpEmit(tris, so, ns, sx, nx2, &lp, &P.cmd[grp - 1], &dropped, &nvtx, 1, &vfit);
                         }
                         for (cuff = 0; cuff < 7; cuff++) {
                             Gfx *chain = (Gfx *)xblaArenaAlloc(3 * sizeof(Gfx));
@@ -2349,6 +2558,7 @@ static Gfx *xbpBuild(const char *filename, const Gfx *orig, const void *obj, str
         }
         xblapropsFreeMesh(&m);
         return gdl;
+    }
     }
 }
 

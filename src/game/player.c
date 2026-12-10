@@ -6,9 +6,14 @@
 #include "unk_092E50.h"
 #include "bondview.h"
 #include "lv.h"
+#ifdef PORT
+#include "mparsenal.h"
+#include "bondconstants.h" /* GAMEMODE_MULTI */
+extern s32 gamemode;
+#endif
 
-struct player *g_playerPointers[4];
-struct player_data g_playerPlayerData[4];
+struct player *g_playerPointers[MAX_PLAYER_COUNT];
+struct player_data g_playerPlayerData[MAX_PLAYER_COUNT];
 
 /**
  * Address 0x8007a0b0.
@@ -18,7 +23,7 @@ struct player_data *g_playerPerm;
 
 s32 player_num;
 s32 random_byte;
-PLAYER_ID array_PLAYER_IDs[4];
+PLAYER_ID array_PLAYER_IDs[MAX_PLAYER_COUNT];
 //s32 dword_CODE_bss_8007A0C4;
 //s32 dword_CODE_bss_8007A0C8;
 //s32 dword_CODE_bss_8007A0CC;
@@ -459,6 +464,12 @@ void initBONDdataforPlayer(s32 player_num)
     g_playerPointers[player_num]->p_itemcur = NULL;
     g_playerPointers[player_num]->equipmaxitems = FALSE;
     g_playerPointers[player_num]->equipallguns = FALSE;
+#ifdef PORT
+    /* D1301/D1302 sandbox: FullMpArsenal starts every MP seat with All Guns;
+     * Debug.DevGiveAll covers SP/MP when the F10 Dev page toggles it. */
+    if ((gamemode == GAMEMODE_MULTI && mparsenalFullArsenal()) || mparsenalDevGiveAll())
+        g_playerPointers[player_num]->equipallguns = TRUE;
+#endif
     one = 1;
     g_playerPointers[player_num]->equipcuritem = ITEM_UNARMED;
     g_playerPointers[player_num]->textoverrides = NULL;
@@ -638,16 +649,17 @@ void shuffle_player_ids(void) {
     s32 i;
     u32 random;
     PLAYER_ID temp;
+    s32 n = MAX_PLAYER_COUNT;
 
-    for (i = 0; i < 4; i ++) {
+    for (i = 0; i < n; i ++) {
         array_PLAYER_IDs[i] = i;
     }
 
-    for (i = 0; i < 3; i ++) {
+    for (i = 0; i < n - 1; i ++) {
         random = randomGetNext();
         temp = array_PLAYER_IDs[i];
-        array_PLAYER_IDs[i] = array_PLAYER_IDs[i + random % (4 - i)];
-        array_PLAYER_IDs[i + random % (4 - i)] = temp;
+        array_PLAYER_IDs[i] = array_PLAYER_IDs[i + random % (n - i)];
+        array_PLAYER_IDs[i + random % (n - i)] = temp;
     }
 }
 
@@ -655,7 +667,7 @@ s32 get_player_position_in_shuffled(s32 current_player_num) {
     s32 i;
     s32 position = 0;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < MAX_PLAYER_COUNT; i++) {
         if (current_player_num != array_PLAYER_IDs[i])
         {
             if (g_playerPointers[array_PLAYER_IDs[i]] != NULL)
@@ -676,7 +688,7 @@ s32 get_nth_player_from_shuffled(PLAYER_ID id)
 {
     s32 i;
 
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < MAX_PLAYER_COUNT; i++) {
         if (g_playerPointers[array_PLAYER_IDs[i]] != NULL) {
             if (id == 0) {
                return array_PLAYER_IDs[i];

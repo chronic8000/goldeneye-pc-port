@@ -1167,6 +1167,11 @@ bool stanTestPointWithinTileBoundsMaybe(StandTile *tile, f32 p_x, f32 p_z)
     f32 unk;
     s32 i;
 
+#ifdef PORT
+    if (tile == NULL)
+        return FALSE;
+#endif
+
     p_x *= level_scale;
     p_z *= level_scale;
 
@@ -1967,6 +1972,10 @@ bool stanPointProjectsOntoEdge(f32 a_x, f32 a_z, f32 b_x, f32 b_z, f32 p_x, f32 
 */
 s32 stanTestVolume(StandTile **arg0, f32 arg1, f32 arg2, f32 arg3, s32 cdtypes, f32 arg5, f32 arg6)
 {
+#ifdef PORT
+    if (arg0 == NULL || *arg0 == NULL)
+        return 0;
+#endif
     s32 i; // stack ??
     f32 var_f20; // stack ??
     f32 var_f24; // stack ??
@@ -2181,6 +2190,13 @@ StanCollisionResult sub_GAME_7F0B1DDC(StandTile **startTile, f32 x, f32 z, f32 r
     f32 pointDistA;
     f32 pointDistB;
 
+#ifdef PORT
+    /* D1287: D988 geometry-only stages can run stan walks before a spawn tile
+     * is resolved (*startTile == NULL). */
+    if (startTile == NULL || *startTile == NULL)
+        return STAN_COLLISION_NONE;
+#endif
+
     x *= level_scale;
     z *= level_scale;
     radius *= level_scale;
@@ -2383,6 +2399,10 @@ s32 sub_GAME_7F0B21B0(StandTile **tileStack, f32 target_x, f32 target_z, f32 rad
 */
 s32 stanIsSpecialBit1Set(StandTile *arg0, struct StandTileLocusCallbackRecord *arg1)
 {
+#ifdef PORT
+    if (arg0 == NULL)
+        return 0;
+#endif
     s32 val = arg0->mid.half >> 0xC;
     if (g_StanTileSpecialFlags[val] & STANTILEFLAG_FORCECROUCH)
     {
@@ -2460,6 +2480,11 @@ s32 stanCheckLinkedSpecialTile(StandTile *tile, s32 pointIdx, f32 arg2, f32 arg3
 s32 stanTileDistanceRelated(StandTile **arg0, f32 arg1, f32 arg2, f32 arg3, struct StandTileLocusCallbackRecord *arg4)
 {
     s32 i;
+
+#ifdef PORT
+    if (arg0 == NULL || *arg0 == NULL || arg4 == NULL)
+        return 0;
+#endif
 
 #ifdef PORT
     /* D90: the N64 "HACK" loop below zero-fills 20 s32 words (80 bytes)
@@ -2892,6 +2917,12 @@ void setLevelScale(f32 ls)
  */
 f32 stanGetPositionYValue(StandTile *tile, f32 p_x, f32 p_z)
 {
+#ifdef PORT
+    /* D1287: geometry-only loads (D988 no-setup degrade) can reach spawn with a
+     * NULL tile before pads exist; vanilla always has a valid tile. */
+    if (tile == NULL)
+        return 0.0f;
+#endif
     f32 a[3]; // sp 132, vector a
     f32 b[3]; // sp 120, vector b
     s64 cp[3]; // sp 96, cross product vector (a x b)
@@ -2937,6 +2968,19 @@ f32 stanGetPositionYValue(StandTile *tile, f32 p_x, f32 p_z)
 
 void copy_tile_RGB_as_24bit(StandTile *tile, f32 p_x, f32 p_z, u8 *rtn)
 {
+#ifdef PORT
+    /* D1287: paired with stanGetPositionYValue NULL guard — callers may run
+     * before a spawn tile exists (D988 geometry-only MP stages). */
+    if (tile == NULL || rtn == NULL)
+    {
+        if (rtn != NULL)
+            rtn[0] = rtn[1] = rtn[2] = 0;
+        return;
+    }
+#else
+    (void)p_x;
+    (void)p_z;
+#endif
     u8 B = (tile->mid.half >> 0x8) & 0xF;
     u8 C = (tile->mid.half >> 0x4) & 0xF;
     u8 D = (tile->mid.half >> 0x0) & 0xF;

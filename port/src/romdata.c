@@ -261,9 +261,17 @@ static int siblingExePath(const char *tag, char *out, size_t outsz)
     size_t ownLen = strlen(own);
 
 #if defined(PLATFORM_WINDOWS)
-    DWORD n = GetModuleFileNameA(NULL, exe, (DWORD)(sizeof(exe) - 1));
-    if (n == 0 || n >= sizeof(exe))
-        return 0;
+    /* D1232: UTF-8 via wide API (same as sysGetExeDir). */
+    {
+        WCHAR wpath[MAX_PATH * 2];
+        DWORD wn = GetModuleFileNameW(NULL, wpath, (DWORD)(sizeof(wpath) / sizeof(wpath[0])));
+        int need;
+        if (wn == 0 || wn >= (DWORD)(sizeof(wpath) / sizeof(wpath[0])))
+            return 0;
+        need = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, exe, (int)sizeof(exe), NULL, NULL);
+        if (need <= 0)
+            return 0;
+    }
 #else
     ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
     if (n > 0) {
@@ -744,10 +752,13 @@ int romdataInit(void)
          * Without them the game crashes later in
          * modelPromoteNodeOffsetsToPointers (D179), so abort boot cleanly. */
         if (!romConvertEnsureSidecars(img, romRelPath)) {
+            /* D1232: also covers missing converter / failed spawn (incl. a
+             * non-ASCII path before the UTF-8 fix) — not only "not writable". */
             snprintf(s_userError, sizeof(s_userError),
                      "The game found your ROM (%s) but could not convert its assets.\n\n"
-                     "Make sure the game folder is writable (not inside Program Files), "
-                     "then start it again. Details are in data/ge007.log.", tok);
+                     "Make sure the game folder is writable, the converter is next to "
+                     "the executable (prepare-assets/), and on Windows the full path "
+                     "is readable. Details are in data/ge007.log.", tok);
             free(img);
             return -1;
         }

@@ -200,3 +200,41 @@ int xbtfKeyStencil(uint8_t *rgba, int32_t w, int32_t h)
     free(clear);
     return 1;
 }
+
+void xbtfFlipVertical(uint8_t *rgba, int32_t w, int32_t h)
+{
+    int32_t y;
+    size_t row;
+
+    if (!rgba || w <= 0 || h <= 0)
+        return;
+    row = (size_t)w * 4;
+    for (y = 0; y < h / 2; y++) {
+        uint8_t *ra = rgba + (size_t)y * row;
+        uint8_t *rb = rgba + (size_t)(h - 1 - y) * row;
+        size_t x;
+        for (x = 0; x < row; x++) {
+            const uint8_t tmp = ra[x];
+            ra[x] = rb[x];
+            rb[x] = tmp;
+        }
+    }
+}
+
+void xbtfKeyAttractChroma(uint8_t *rgba, int32_t w, int32_t h)
+{
+    const int32_t n = w * h;
+    int32_t i;
+
+    if (!rgba || w <= 0 || h <= 0)
+        return;
+    for (i = 0; i < n; i++) {
+        uint8_t *p = rgba + i * 4;
+        if (p[1] > 160 && p[0] < 100 && p[2] < 100 && p[1] > p[0] + 60 && p[1] > p[2] + 60) {
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+            p[3] = 0;
+        }
+    }
+}

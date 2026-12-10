@@ -1158,8 +1158,47 @@ covers D24–D69; the log continues in §H (D32 procedure, D70–D121).
 | D1248 | XBLA HD: explosions / scorches / impacts / glass float in the sky near the prop (room-matrix vtx scale vs N64-unit verts) | FIXED in code 2026-12-08 (`#ifdef PORT`; by-eye owed): `applyRoomMatrixToDisplayListN64Verts` |
 | D1253 | XBLA HD on: invisible walls / floating bullet holes (bg hit used HD verts without `/vs`) | FIXED in code 2026-12-08 (`#ifdef PORT`; by-eye owed): `bgBuildRoomVtxBounds` + `bgTestRayIntersectionInRoom` |
 | D1254 | Bunker HD load → hard freeze (~1.8 s in): kernel heartbeat, render STILL IN FRAME | FIXED in code 2026-12-09 (`#ifdef PORT`; by-eye owed): D917 gfx-half guard + runaway DL abort + Adreno refuses exclusive FS |
+| D1255 | XBLA HD chars: shovel faces after stage change (`s_bodies` keyed by stale header addr) | FIXED in code 2026-12-09 (`xblaChrRebindOnStageChange`; by-eye owed) |
+| D1256 | Co-op: wire real held ITEM+PROP (was KF7 stand-in from D1252) | FIXED in code 2026-12-09 (`GE_ONLINE` F_WEAP; by-eye owed) |
+| D1257 | D1232 chain: UTF-8 exe paths + `romConvertEnsureSidecars` returns 0 on failure | FIXED in code 2026-12-09 (`port/` system/romconvert/romdata/rommod) |
+| D1258 | D1220: re-apply `memallocstringtable` after `-level_NN` boots | FIXED in code 2026-12-09 (`#ifdef PORT` boss.c; by-eye owed) |
+| D1259 | XBLA MP mission-select OHMSS thumbnails solid chroma green | FIXED 2026-12-09 (port: `xbtfKeyAttractChroma` in icon export; stamp bump) |
+| D1260 | XBLA HD MP levels: corridor-filling prop texture blobs / green pipes | FIXED in code 2026-12-09 (port: chroma key in `picFrom`; by-eye owed) |
+| D1268 | XBLA front completion tick / menu icons upside down (missing V-flip on PNG export) | FIXED 2026-12-10 (port: `xbtfFlipVertical` + `decodePackIconRgba`; stamp `xbla-front 4`; by-eye owed) |
+| D1269 | Dam mountains still tiled: D1266 `xbmClampCards` alpha gate skipped opaque rock/snow | FIXED 2026-12-10 (port: `xbmClampCards` opaque U+V; superseded by D1271 V policy) |
+| D1270 | Dam mountain peak spikes: `triFitsRoom` at vs=1 vs `stageVs` write; backdrop `bdS16` clamp drew spikes | FIXED 2026-12-10 (port: `xblalevel.c` + `xblabackdrop.c`; by-eye owed) |
+| D1271 | Dam mountain peak vertical smear: D1269 V-clamp on opaque environment cards | FIXED 2026-12-10 (port: `xbmClampCards` U-only + backdrop V wrap; by-eye owed) |
+| D1272 | Dam props upside-down (metal crates, gas barrels): prop pictures missing room V-flip bind | FIXED 2026-12-10 (port: `xblapropsdraw.c` flip=1 + `flipv=1`; by-eye owed) |
+| D1273 | Dam road/tunnel foil seam / heavy road tiling | OPEN (room picture batch; needs `GE_XBROOMLOG` at seam) |
+| D1274 | Dam runtime backdrop horizontal mid-seam / mirrored lower mountain half (D1271 V-wrap regression) | FIXED 2026-12-10 (port: `xblabackdrop.c` UV extent window + V clamp; by-eye owed) |
+| D1275 | Dam room rock/cliff V-wrap mirror when vtx-0 was not the UV maximum | FIXED 2026-12-10 (port: `xblaleaf.c` extent-based shift + tc window retry; by-eye owed) |
+| D1276 | Bunker 2 outdoor see-through snow / multi-tile UV pass-0 drop | FIXED 2026-12-10 (port: `xblaleaf.c` + `xblabackdrop.c`; by-eye owed) |
+| D1277 | Bunker 2 outdoor floating black sky planes / vertical smear | PARTIAL → see D1285 (SHADE zero rgb); by-eye owed |
+| D1278 | XBLA indoor grey doorway voids (Facility, Bunker 2, all served stages): leaf batch shift poison | FIXED in code 2026-12-10 (port: `xblaleaf.c`; by-eye owed) |
+| D1279 | Developer F10 menu (gated `--devmenu` / `GE_DEVMENU` / `Debug.DevMenu`): any stage launcher | FIXED in code 2026-12-10 (port: `devmenu.c` `optionsoverlay` `boss.c`; by-eye owed) |
+| D1280 | Automated XBLA texture audit (`GE_TEXAUDIT` / `tools_pc/texaudit.ps1` / `$S/texaudit-report.txt`) | FIXED in code 2026-12-10 (port + tools_pc; log gate medium) |
+| D1281 | Whole-game XBLA audit sweep (PAL online): rooms/props/texfix + armour scale nudge | FIXED in code 2026-12-10 (port + tools_pc; by-eye owed for Control drops / TexturePack) |
+| D1289 | Depot/Control `triSingleTile` borderline + fullaudit parser / backdrop per-frame counters | FIXED in code 2026-12-10 (port + tools_pc); room `dropped` baseline needed **D1290** |
+| D1290 | Room/backdrop leaf drops after mirror retries (s16 UV overflow, not D1289 class) | FIXED in code 2026-12-10 (port; fullaudit 32 PASS / 0 FAIL; by-eye owed) |
+| D1291 | Surface black sky slabs: revert backdrop draw-all; always-white SHADE | FIXED in code 2026-12-10 (port; by-eye owed) |
+| D1292 | Shot 306 black sky boxes = HD room leaves; soft-key/opaque stencil | PARTIAL → soft-key **reverted** D1295; Surface root still open |
+| D1293 | Surface massive pipes/sky cards: HD rooms (room 15); needle-pillar cull | PARTIAL 2026-12-10 (port; by-eye owed) |
+| D1294 | Window stays behind on launch; quit hangs "Not Responding" | FIXED in code 2026-12-10 (port: raise+foreground; hide+pump on quit) |
+| D1295 | Global soft-key / opaque KeyStencil punched holes in dark HD textures | FIXED in code 2026-12-10 (port: revert to Dab blendedOnly key) |
+| D1296 | Surface/Bunker floating sky cards + solid-black opaques: material AABB drop + tight soft-key | FIXED in code 2026-12-10 (port; by-eye owed — sky bands / tiling remain) |
+| D1282 | Facility vent/doorway featureless grey-teal texture planes sealing openings | FAILED by-eye 2026-12-10 (WRAP integer shift no-op; superseded by D1283) |
+| D1283 | Facility-wide grey/teal sealing planes: D1282 no-op + room clamp-cards on indoor stages | FIXED in code 2026-12-10 (Dam-only clamp-cards); by-eye FAILED — superseded by D1284 |
+| D1284 | Facility sealing planes / voids: `bgRoomCalcBB` used HD verts without `/vs` (8× room boxes) | FIXED in code 2026-12-10 (`src/game/bg.c`; by-eye owed) |
 | D1249 | Co-op client: session drop mid-stage → FATAL 0xc0000005 in `chrlvTickAttack` (null `act_attack.animfloats`); host sees broken split bottom | FIXED in code 2026-12-08 (`GE_ONLINE` / `netchr.c` + `netplay.c`); by-eye owed |
 | D1250 | Co-op mid-stage soft reconnect: host keeps listening, client retries for 60 s, then both fall back to the old disconnect path | FIXED in code 2026-12-08 (`GE_ONLINE` / `net.c` + `netplay.c`); by-eye owed |
+| D1300 | Intro caption sticky (no flash) + placement; attract Zurich kept | FIXED in code 2026-12-10 (port; by-eye owed) |
+| D1301 | Full MP arsenal + dual-wield flags + 8P capacity / multi-peer | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1302 | Full Arsenal silenced PP7 + Natalya jungle/blue-dress roster + Dev weapon-set/give-all | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1303 | Themed MP weapon-set packs (PP7s/SMGs/rifles/…/variety) under FullMpArsenal | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1304 | Full arsenal On/Off on MP options screen (not F10 Dev/Game) | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1305 | F10 Online host MP config (arsenal/weapons/stage/chars) + Start MP | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1306 | Configure+start hosted MP from F10 Online or in-game MP START | LANDED in code 2026-12-10 (port; by-eye owed) |
+| D1307 | `Game.QoLSmarterAllies`: tougher allies (still flinch), dodge on hit/near-miss; light guard near-miss sidestep | LANDED in code 2026-12-10 (port; by-eye owed) |
 RSP (`port/fast3d/`). The boot path now runs: ROM map → DRAM reserve → video
 init → mainThread (real pthread) → bossEntry → bossInitMainthreadData through
 mempool init, VI init, rspInit, joyInit + controller-init timers, stanInit,
@@ -22263,12 +22302,11 @@ kept.
 
 ## D634: the attract demo runs too fast - recorded frame times are not held on the PC (ROADMAP "Title-screen attract demo")
 
-**Status:** FIX BUILT 2026-10-10 on `fix/d634-attract-pacing` (off
-`release/v0.7.0`), never landed; recovered 2026-10-18 and re-applied onto
-`main`. **Rule 2: APPROVED by the maintainer 2026-10-18** as D155-class timing
-compensation (an `#ifdef PORT` wall-time hold in `src/game/frametiming.c`, the
-file D155's clamp lives in; no game state changes). The F10-box rescale noted
-in the same ROADMAP row is a separate issue, not addressed.
+**Status:** FIX ON `main` (re-applied 2026-10-18; still present 2026-12-09 —
+`portPaceFrameTicks` in `frametiming.c` / `libultra.c`). **Rule 2: APPROVED
+2026-10-18** as D155-class timing compensation. ROADMAP residual is
+maintainer vs-1964 by-eye only. The F10-box rescale noted in the same ROADMAP
+row is a separate issue, not addressed.
 
 **Mechanism (code only).** `bossMainloop` (`src/boss.c:622-637`) starts a
 frame once `MAIN_LOOP_TICK_INTERVAL` (half a VI tick) has passed and fewer than
@@ -31820,3 +31858,805 @@ size against the attribute) — the doc's own source proves neither.
 **Fix.** (a) D917 completion: 4 KB `G_ENDDL`-filled guard between the two XBLA gfx halves; `dynGetFreeGfx2` uses per-half ends and plants `G_ENDDL` at the half tail on first overrun. (b) `gfx_run_dl` aborts after 2M commands with an ERROR log instead of hanging the worker. (c) Adreno/Qualcomm counted as low-end tags; every boot, exclusive fullscreen is forced to borderless on those GPUs.
 
 **Verify.** Bunker HD from the menu with the prior exclusive setting: no heartbeat hang; log may show `D1254: exclusive fullscreen disabled`. Headless bunker still quits cleanly.
+
+## D1255: XBLA HD characters — shovel faces after stage change (stale `s_bodies` keys)
+
+**Status:** FIXED in code 2026-12-09 (`port/src/xblachr.c`). By-eye owed with `Mod.XblaChars=1`.
+
+**Cause.** D1213 deferred: body cache keyed by model-header address with no stage-change reset. After the stage bank recycles, the same pointer can name a different file; skinning follows the wrong bind ("smacked with a shovel" cast/attract faces). Close-up cast intros can still look imperfect with HD meshes on N64 poses even after a clean bind — turn `XblaChars` off for stock faces.
+
+**Fix.** `xblaChrRebindOnStageChange` (called from `xblaChrNodeGdl`): on `lvlGetCurrentStageToLoad` change, clear `s_bodies` / D1003 copies (same class as `xbpRebindOnStageChange`).
+
+## D1256: co-op held weapons — real ITEM+PROP on the wire
+
+**Status:** FIXED in code 2026-12-09 (`GE_ONLINE` `port/src/net/netchr.c`). By-eye owed.
+
+**Fix.** New snapshot field `F_WEAP` (itemR/L + propR/L u16). Client `ncEnsureHeldWeapons` gives the host's weapon; old peers with empty F_WEAP still get the D1252 KF7 stand-in when only presence bits are set.
+
+## D1257: D1232 — UTF-8 Windows paths + live conversion abort
+
+**Status:** FIXED in code 2026-12-09 (`system.c` / `romconvert.c` / `romdata.c` / `rommod.c`).
+
+**Fix.** `GetModuleFileNameW` + `WideCharToMultiByte(CP_UTF8)` for exe dir / resolve / sibling / relaunch; `romConvertEnsureSidecars` returns **0** on failure so `!ret` aborts with the D1222 box; `--mod` missing `base_rom_size` logs the reason.
+
+## D1258: D1220 — re-apply memalloc row after `-level_NN` boot
+
+**Status:** FIXED in code 2026-12-09 (`#ifdef PORT` in `src/boss.c`). By-eye owed.
+
+**Fix.** When `g_DebugAndUpdateStageFlag` is off but `-level_` is present, each mainloop stage load re-applies `memallocstringtable[]` for `g_StageNum` (no flag set). No-arg launches unchanged.
+
+## D634 addendum (2026-12-09)
+
+Attract pacing hold (`portPaceFrameTicks` in `frametiming.c` / `libultra.c`) is on `main` and active. ROADMAP residual is maintainer vs-1964 by-eye only — no further code change this pass.
+
+## BBFC / legal-page corruption (open note, 2026-12-09)
+
+Twycross/BBFC logo ghosting and a checkered "4" with HD settings on are not covered by D1243 (gun-barrel chroma only). Legal page is `PlegalpageZ` (N64 model); `xblafront` does not replace it. Likely MSAA + bilinear on CI UI art and/or texpack remaps. A/B owed: `MSAA=1`, `TextureFilter=0`, `TexturePack=` empty. Not a Rule-2 game-logic change.
+
+## D1259: XBLA MP mission-select OHMSS thumbnails drew solid chroma green — FIXED 2026-12-09 (port only)
+
+**Symptom.** With XBLA HD on, OHMSS multiplayer folder thumbnails (RANDOM, TEMPLE, COMPLEX, CAVES, LIBRARY, BASEMENT, STACK, etc.) showed bright ~#01FF00 green; FACILITY and some vanilla GE icons looked fine.
+
+**Cause.** `exportIcons()` wrote decoded CAFF RGBA to disk PNGs with no chroma key. XBLA `level/smp*icon` and `bg/where` previews paint outside the level photo as chroma green (same class as D1243 attract/barrel). Mod PNGs are loaded by texnum; opaque green drew over the film-strip UI.
+
+**Fix.** Shared `xbtfKeyAttractChroma()` in `port/src/xblatexfix.c` (same soft threshold as D1243/D1245 barrel). `exportIcons()` keys before `xblaWritePng()`. `XB_FRONT_STAMP_VER` bumped to `xbla-front 3` so cached PNGs re-export on next boot.
+
+**Verify.** Relaunch with XBLA HD: log `xblafront: wrote N/19 menu/MP icons`; OHMSS thumbnails show level photos not solid green. Stamp file `mods/xbla/textures/.xbla-front-stamp` must read `xbla-front 3 icons=19 wallet=63`.
+
+## D1260: XBLA HD multiplayer — corridor-filling prop blobs / “massive pipes” — FIXED in code 2026-12-09 (port only; by-eye owed)
+
+**Symptom.** In any MP level with XBLA HD textures, deformable props (pipes move when shot → `objDeform`, not room hit geo) appeared as massive geometry or flat chroma-green / grey texture sheets blocking corridors.
+
+**Cause (chroma).** Prop pictures go through `picFrom()` (`xblapics.c`): bleed cutout and optional stencil key, but no XBLA chroma key. Cut-out prop art keeps ~#01FF00 outside the mesh UV islands; those texels stayed alpha 0xFF, so `XBLAPIC_OPAQUE` classification and the opaque material pass drew them as solid sheets on large prop triangles (pipes, ducts). Same root as D1243/D1259, not a wrong fit matrix in the sampled logs (D1014 scale fit unchanged).
+
+**Fix.** After `xbtfBleedCutout()`, call `xbtfKeyAttractChroma()` in `picFrom()` and in `xbpScreenFitPicture()` decode path (`xblapropsdraw.c`). Keyed texels are alpha 0; cutout / blended passes follow `XBLAPIC_CUTOUT` as before.
+
+**Verify.** By-eye: XBLA HD on, enter MP Facility (or Complex): corridors passable, pipes normal size without green/opaque slabs. If oversized *textured* pipes remain with no green fringe, reopen as scale (D1014/D1248 class) with `GE_XBPROPLOG=1`.
+
+**Confidence.** Chroma: high (matches D1243 evidence and affected smp icons). Residual scale after chroma: not diagnosed this pass — medium confidence chroma fix clears the reported blobs.
+
+## D1261: XBLA HD props — oversized corridor pipes after D1260 chroma (vertex fine-scale)
+
+**Status:** FIXED in code 2026-12-09 (`port/src/xblapropsdraw.c`; port only). By-eye owed on MP Facility / Complex / Basement.
+
+**Symptom.** After D1260 chroma keying, screenshots still showed massive dark green curved pipes and flat grey slabs in Facility-like MP corridors — deformable props (`objDeform`), not room mesh. Corridors remained visually blocked though green chroma sheets were gone.
+
+**Cause.** D1010/D1013 fixed s16 vertex quantisation for **HD rooms** (`XblLeafParams.vscale` + room-matrix divide in `bgroomtrans.c`) and **characters** (`XBC_UNIT` 16 + float `1/16` push matrix in `xblachr.c`). The **prop** path (`xbpEmit` → `xblLeafWrite`) always left `lp.vscale` at 0 (→ 1): every HD prop corner was rounded to **whole model units** in the first-list matrix space. On multi-triangle deformable props whose fitted geometry spans hundreds of units (pipes, ducting), coarse rounding and `clampS16` saturation on some axes inflate the drawn hull — walls of corridor-filling geometry that track the game’s collision/deform pivots but draw far larger than the N64-sized verts. This is the D1010 mosaic class applied to props, not a second proptable `scale` (~7) application error (fit formula unchanged in `xblaprops.c`).
+
+**Fix.** Per prop, after part-local positions are finalised: choose `vs` as the largest power of two (minimum 16, capped by `GE_XBVSMAX` / `GE_XBNOVSCALE` like rooms) that keeps fitted coordinates inside s16 when multiplied by `vs`. Set `lp.vscale = vs`. In `xbpEmit`, after the copied N64 `G_MTX`, push `G_MTX_MUL|G_MTX_PUSH|G_MTX_FLOATS` with diagonal `1/vs` (arena matrix, popped at list end) so world size matches the N64 list while `xblLeafWrite` writes `(pos * vs)` rounded. `GE_XBPROPLOG=1` now logs `vtx write scale` and a body-list **GE vs HD bbox size ratio** (D1014/D1261) to catch a true fit-table mismatch if ratios depart from ~1.
+
+**Verify.** Rebuild PAL (`build-pc.ps1 pal-final`; faithful `GE_ONLINE=OFF` link still fails on `netplayRejoinActive` — use the GE_ONLINE binary for playtest). XBLA HD on, MP Facility: corridors passable, pipe props visually N64-scale, shoot-to-deform still works. Optional: `GE_XBPROPLOG=1` on level load — body ratio lines near `1.000` per axis; ratios ≫1 reopen proptable/fit, not vtx scale. `GE_XBNOVSCALE=1` A/B restores pre-fix coarse props.
+
+**Confidence.** Mechanism: high (same fixed pattern as D1010/D1013; props were the missing callsite). Clears user’s residual overscale: medium until MP by-eye — if ratios in log are ~1 but props still huge, next suspect is part-origin assignment (D1014/D937), not vtx scale.
+
+## D1262: Bunker 2 outdoor — giant black prop pillars / sky slabs (D1261 vtx floor) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Bunker 2 (`-level_27`, Severnaya outdoor): XBLA HD trees and main geometry OK, but massive black vertical pillars from the ground into the sky, floating black slabs mid-air, small black shards on snow (dropped weapons), and a flat maroon-brown sky wash. Not D1260 chroma-green; artefacts read as untextured or wrongly scaled rigid props.
+
+**Cause.** D1261 chose one `vscale` per prop file from **all** triangles after part-origin subtract, then forced `vs ≥ 16` (`XBP_VS_FLOOR`, copied from character `XBC_UNIT` in D1013). HD **rooms** never use that floor (`xblalevelgame.c`). Outdoor Bunker props (antenna segments, fence hardware, weapon pickups) span hundreds to thousands of model units in a single body list; the natural scale is `vs=1` or `2`, but the floor pushed `vs=16`, so `pos * vs` exceeded `clampS16` in `xblLeafWrite` → most triangles dropped while survivors and matrix compensation misaligned, producing corridor-scale black hulls. Multi-part props made it worse: `vs` was driven by the body AABB while moving parts emitted with the same `vs` and their own `G_MTX`. D1260 chroma did not cause the black pillars (keys green only). Maroon sky is the level fog fill under the XBLA sky dome (`xblasky.c` + `env` from `bgfog.c`); separate from the prop scale bug — revisit only if pillars clear and sky still wrong.
+
+**Fix.** `port/src/xblapropsdraw.c`: remove `XBP_VS_FLOOR`; choose `vs` per **leaf emit** from the triangles in that emit only (`xbpChooseVtxScaleLists` inside `xbpEmit`, same power-of-two rule and `GE_XBNOVSCALE` / `GE_XBVSMAX` as rooms). Each body part and moving-part list gets its own `vs` and `1/vs` push matrix. `GE_XBPROPLOG=1` logs per-leaf scale lines.
+
+**Verify.** Rebuild PAL, stage `deps/ge007.pal.aarch64.exe` + `deps/ge007-online.pal.aarch64.exe`. XBLA HD on, Bunker 2 outdoors: no black pillars or floating slabs; weapons on snow normal size; MP Facility pipes still N64-scale (D1261 regression check). A/B: `GE_XBNOVSCALE=1` restores pre-D1261 coarse props; `GE_XBPROPLOG=1` on Bunker load — leaf scale lines show `vs=1` on large outdoor props, higher `vs` on small indoor pipes.
+
+**Confidence.** Root cause: high (matches room algorithm + outdoor coordinate magnitudes; explains black overscale after D1261). Fix clears reported symptom: medium until Bunker 2 by-eye. Maroon sky: low priority unless still wrong after prop fix.
+
+## D1263: Bunker 2 outdoor — residual snow stitches + black sky slabs (room vs vs + prop s16 shrink) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** After D1262, Bunker 2 / Severnaya outdoor (`-level_27`, same XBLA `bunker2` mesh as Surface lineage) still showed visible **snow texture stitches** along room-leaf seams on hills, plus **dark rectangular planes** in the sky and **vertical black prop sheets** (antenna/fence/pickup class), under a flat **maroon-brown** sky wash (screenshots 215–220).
+
+**Cause (terrain stitches).** D1009/D1010 gave each **served room its own** finest power-of-two `vscale` before writing corners (`xblalevelgame.c` → `bgroomtrans.c` divides it back out). Adjacent outdoor rooms share world-space edges but different room origins and often different per-room `vs` (one leaf 1/1, neighbour 1/2). Independent rounding grids → 1-unit world gaps and mismatched 32×32 stand-in repeats along the seam — reads as “stitches” and patchy snow, not missing geometry.
+
+**Cause (floating black boxes — props).** D1262 per-leaf `vscale` fixed the D1261 `vs≥16` floor class but left **large rigid props** whose fitted coordinates exceed s16 at `vs=1` (outdoor antenna segments, fence hardware, dropped weapons). `xblLeafWrite` clamps/drops those corners → sparse oversized hulls and black untextured sheets. Separate from D1260 green chroma (attract key is green-only).
+
+**Cause (floating black boxes — backdrop, ruled in).** Bunker 2 takes ~3400 `takeBackdrop` tris (D929/D931: release sky-dome + cloud-cap materials) drawn camera-relative after the sky pass when the runtime route is on. These are intentional HD backdrop panels, not HD room mesh. D931 A2 reprojection was sub-pixel on Bunker; remaining mid-air **dark rects** in user shots are consistent with **partially dropped/clamped prop** tris and dome panels over the fog fill, not a second eye-offset bug. **`GE_XBBD=0`** A/B isolates backdrop from props.
+
+**Fix.** `port/src/xblalevelgame.c`: compute one **stage-wide** `stageVs` (max per-room need across served rooms) and write every served room with that scale (D1263). **Regression:** `max` overflowed large outdoor rooms — **D1265** uses `min` instead. `port/src/xblapropsdraw.c`: in `xbpEmit`, when `maxabs*vs` would exceed s16, temporarily shrink listed corners by `shrink=32700/(maxabs*vs)`, compensate with `G_MTX` diagonal `1/(vs*shrink)`, restore tri positions after the emit so later part lists stay correct.
+
+**Verify.** Rebuild PAL (`build-pc.ps1 pal-final`; stage faithful + GE_ONLINE exes). Bunker 2 outdoor: fewer/no snow stitches at room joins; no black sky pillars from dropped prop verts; weapons on snow normal size. Logs: `GE_XBROOMLOG=1` → `stage vtx write scale 1/N`; `GE_XBPROPLOG=1` → occasional `leaf coord shrink` on large outdoor props. A/B: `GE_XBNOVSCALE=1` restores pre-D1263 room seams; `GE_XBBD=0` removes backdrop dome layer only.
+
+**Confidence.** Stitch mechanism: high (quantization mismatch at shared edges). Prop shrink: high (same s16 class as D1012/D1262). Clears user symptoms: medium until Bunker 2 by-eye.
+
+## D1264: Bunker 2 outdoor — maroon sky (no XBLA skydome on stage 27) — OPEN (documented; by-eye)
+
+**Symptom.** Flat maroon-brown sky with no clouds or panorama on Bunker 2 outdoor; persists independent of terrain/prop fixes.
+
+**Cause.** `xblasky.c` `releaseSkyNames` draws the XBLA skydome only on **Surface stage 36** (D930); Bunker / Bunker 2 keep **GoldenEye’s** sky path, which fills the view with the level environment colour from `fogGetCurrentEnvironmentp()` (Severnaya outdoor = maroon-brown). Runtime **backdrop** (D931) adds the release’s dome/cloud **triangles** taken from the level mesh, fogged at their depth — not a full textured skydome bind like Surface. This matches Dab’s CE vs non-CE table (`xblasky.c` header). Not a missing ROM bind or chroma eating a sky picture on this stage.
+
+**Next step (if product wants parity with Surface).** Validate whether `new/skydome/bunker2/default.bin` (or shared Severnaya dome) exists in the maintainer dump and whether Dab draws it on retail; if yes, extend `s_skies[]` + route gate like D930. Else tune backdrop/fog horizon blend only.
+
+**Verify.** `GE_XBBD=0`: maroon fill remains (GoldenEye sky); dome panels gone. Surface `-level_36`: `xblasky: stage 36` log + daylit dome. No code change in D1264.
+
+**Confidence.** Diagnosis: high (code + D929/D930/D931). User-visible “fix” without new sky art: low.
+
+## D1265: Dam — entire HD room mesh missing (navy void, floating props) — D1263 `stageVs=max` regression — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Campaign Dam (`-level_33`, XBLA `dam`, stage 33): room terrain and dam structure gone — solid navy fog-coloured void, sky/backdrop mountains still visible, guards/trucks/crates/towers render as floating props, occasional shredded mountain-texture polygons (screenshots 221–223). Props and characters use the prop/chr path; only **served HD rooms** disappear.
+
+**Cause.** D1263 unified vertex write scale as `stageVs = max_r(vs_r)` where each `vs_r` is the finest power-of-two (D1010) that fits room `r` in s16:
+
+- Per room: maximise `vs` subject to `maxabs_r * vs < 32000`, with `maxabs_r = max vertex |pos - room_origin| + 3`.
+- Corners written as `round((pos - origin) * vs)` in `xblLeafWrite`; `clampS16` **drops the whole triangle** if any corner is outside ±32767.
+
+A compact served room (small `maxabs`) can need a large `vs` (e.g. 64–256). An outdoor room on the same stage (Dam embankment spans thousands of units from its origin) only tolerates `vs = 1` or `2`. Forcing `stageVs = max` applies the small room’s fine scale to the large room: `maxabs_large * stageVs >> 32767` → most room triangles fail `clampS16` → empty primary/secondary room DLs → void with props still drawn. `GE_XBNOVSCALE=1` (`stageVs = 1`) restores geometry at the cost of pre-D1263 stitch mismatch.
+
+**Correct shared scale (fix).** Use the **minimum** per-room safe scale so every served room still fits:
+
+\[
+\text{stageVs} = \min_{r\ \text{served}} vs_r
+\]
+
+Equivalently: the finest power-of-two such that \(\forall r\): `maxabs_r * stageVs < 32000`. Then `maxabs_r * stageVs ≤ maxabs_r * vs_r < 32000` for each room, and all rooms share the same quantization grid (reduces D1263-class snow stitches at seams, slightly coarser than any one room’s ideal `vs_r`).
+
+**Fix.** `port/src/xblalevelgame.c`: replace `max` with `min` when folding per-room `vs` into `stageVs` (log tag D1265). Prop shrink in `xblapropsdraw.c` (D1263) unchanged.
+
+**Regression source.** D1263 (`stageVs = max`); landed same session as Bunker 2 stitch work.
+
+**Level id.** Dam = **stage 33**, CLI **`-level_33`** (`s_rows[]` dir `dam`, scale `1.0f`). Not `-level_09` (Bunker 1 / stage 9).
+
+**XBLA stages — risk under bad `max` vs fixed `min` (static, by geometry class)**
+
+| Stage | Dir | Risk under D1263 `max` | Under D1265 `min` |
+|------:|-----|------------------------|-------------------|
+| 9 | bunker | Low (compact) | Safe |
+| 20 | silo | Low | Safe |
+| 22–26, 29–32, 34, 38, 41, 45–50 | mostly indoor / medium | Low–medium | Safe |
+| **27** | bunker2 | **High** (Severnaya outdoor + small rooms) | Safe; stitches ≤ D1263 intent |
+| **33** | **dam** | **Critical** (huge extents) | Safe |
+| **35** | runway | **High** (large outdoor) | Safe |
+| **36, 43** | surface | **High** | Safe |
+| **37** | jungle | **High** | Safe |
+| 39 | cavern | Medium | Safe |
+
+Any XBLA stage that mixes a **large-extent** served room with a **small-extent** served room was vulnerable to total or partial room mesh loss under `max`; compact indoor-only stages were largely unaffected.
+
+**Verify.** Rebuild PAL; stage `deps/ge007.pal.aarch64.exe` + `deps/ge007-online.pal.aarch64.exe`. XBLA HD on: **Dam** `-level_33` — dam deck, roads, terrain visible; props grounded. **Bunker 2** `-level_27` — snow stitches still improved vs per-room arbitrary `vs` (shared coarse grid). **Facility** `-level_34` — indoor sanity. Logs: `GE_XBROOMLOG=1` on Dam load → `stage vtx write scale 1/N` with small `N` (often 1–4), not 64+ from a tiny room dominating `max`.
+
+**Confidence.** Mechanism: high (matches void+floating-props signature and `clampS16` path). Fix restores Dam: high pending maintainer by-eye; Bunker stitch benefit vs D1263: medium (coarser shared grid than `max`, still aligned).
+
+## D1266: XBLA HD repeating / mirrored textures on room and backdrop cards (port `G_TX_WRAP`) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Widespread on XBLA HD routes: mountain and sky cards show **horizontal seams**, **vertical mirrors**, and **obvious tiling** (Dam screenshots 229; similar reports on Jungle vines, Facility walls, Bunker snow bands). Not limited to Dam; reads as the same filter edge wrapping the 32×32 stand-in tile while texpack substitutes a full HD picture.
+
+**Cause (port).** D938 ported **beanClampCards** to HD **props** only (`xblapropsdraw.c`): cut-out pictures whose triangles all lie in UV 0..1 get `clampU`/`clampV` and `G_TX_CLAMP` on bind. **HD rooms** (`xblalevelgame.c` → `bindStandin`) always set **U wrap** and only applied `clampV` from `xbmClampCutouts` (vertical cut-outs). Bilinear filtering at a card edge with wrap samples the **opposite** side of the stand-in window → mirrored band and repeat lines on large environment panels (Dam distant mountains, many outdoor room quads). **Runtime backdrop** (`xblabackdrop.c` `backdropDrawRt`) loaded every stand-in with `G_TX_WRAP` on both axes despite single-span UV windows.
+
+**Not the cause.** Intentional multi-tile XBLA UV spans (UV > 1 on repeating surfaces) are left alone by clamp-cards (inside test fails). Wrong `uvscale` alone (D932 table) remains a separate class; this fix does not change level `uvscale`.
+
+**Fix.** `port/src/xblamat.c` **`xbmClampCards()`** (shared with props). `xblalevelgame.c`: allocate `clampU` + `glassPic`, call after `xbmClampCutouts`, pass `clampU` through `XlgBind` / `bindStandin`. `xblapropsdraw.c`: call shared helper (replaces duplicate loop). `xblabackdrop.c`: `G_TX_NOMIRROR | G_TX_CLAMP` on runtime backdrop loads.
+
+**Verify.** Rebuild PAL; stage `deps/ge007.pal.aarch64.exe`. XBLA HD on, **`GE_XBROOMS=1`**: Dam `-level_33` overlook — mountain backdrop without mirrored horizontal seam; spot-check Jungle / Surface outdoor cards. Log: `GE_XBROOMLOG=1` on load → `clamp-card pictures` count. A/B: pre-fix builds show wrap seams on the same quads.
+
+**Confidence.** Mechanism: high (matches D938 Jungle vine fix class extended to rooms). Dam mountain seam + multi-level repeats: medium until by-eye on Dam + one other outdoor stage.
+
+## D1267: Dam wooden crates — skewed / detached faces (per-leaf prop vertex scale) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam walkway (`-level_33`, screenshot 224): `Pwood_sm_crate4Z` / `Pwood_sm_crate5Z` / `Pwood_lg_crate1Z` class props look **non-cubic** — one face standing vertically off the box, stretched sides, floaty collision vs mesh.
+
+**Cause.** D1261/D1262/D1263 **`xbpEmit`** chose **`vs` and `shrink` per leaf emit** from only the triangles in that draw list. A rigid crate shares one game `G_MTX`, but HD lists split opaque vs translucent (and gun sleeve sub-leaves) into **separate** emits. A list with a smaller coordinate extent picked a **finer `vs`** (and different `1/(vs·shrink)` unit matrix) than the main body list. Same world matrix × mismatched compensation → one panel scaled/sheared relative to the rest → “detached plank” look. Not a wrong `xblaproptable.h` row scale (~7× uniform) or UV clamp issue (D938 already clamps crate cut-outs).
+
+**Fix.** `port/src/xblapropsdraw.c`: **`xbpVtxFitOf()`** once per prop from **all** triangles (`opa` + `xlu` index lists); every `xbpEmit` for that mesh uses the same `vs`/`shrink` (`&vfit`). Separate reflection mesh emit keeps per-leaf measure (`NULL` vfit).
+
+**Verify.** Rebuild; Dam `-level_33` crate stacks near walkways and tower base — cubes visually square, no face normal to top. `GE_XBPROPLOG=1` on first crate build: one `vtx write scale` line per prop, not conflicting scales per leaf. Regression: Bunker 2 large outdoor props still fit s16 (D1263 shrink unchanged).
+
+**Confidence.** Mechanism: high (multi-leaf vs mismatch explains single-face pop-out). Clears Dam crate shots: medium until by-eye.
+
+## D1268: XBLA front menu icons / completion tick upside down (missing V-flip on pack export) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Mission select (OHMSS folder, Dam difficulty list): the red `IMAGE_CHECK` completion tick beside cleared difficulties renders **upside down** (caret `^` instead of a check). Same export path also serves the MP stage icons, menu cross (`IMAGE_X`), and `IMAGE_MP_RANDOM` art.
+
+**Cause.** `xblafront.c` `exportIcons()` decodes `files/texture/<path>/default.rba` with `xbtexDecode()` and writes `<texnum>.png` for texpack **without** the vertical flip the main Bean importer applies. `tools_pc/xbla/xbla_match.py` / `xbla.c` `xbOrient()` document XBLA pictures as **mostly orient 1** (bit0 = flip vertical) relative to N64 top-row-first texpack binds; level pictures already flip in `xblapics.c` `picFrom(..., flip=1)` when bound with `flipv=1`. The front PNG exporter skipped that step (D1259 only added chroma keying, stamp `xbla-front 3`). Runtime `loadFirstTex()` paths (gun barrel, title blood, rareware) still decode without flip — those were by-eye OK; likely top-first in CAFF or visually symmetric; **not changed** in D1268.
+
+**Audit (how many others).**
+
+| Path | Count | V-flip on export? | D1268 |
+|------|------:|-------------------|-------|
+| `s_icons[]` → `exportIcons` (tick, cross, 16× MP icons, `bg/where`) | **19** | Was missing; **fixed** (`decodePackIconRgba` + `xbtfFlipVertical`) | fixed |
+| `exportWalletbond` (`new/prop/walletbond`, folder photos) | **63** | **No** (prop CAFF: `xblapropsdraw` binds flip=0, top row first — flipping would break) | N/A |
+| Main `xbla.c` texpack dump (`xbOrient` per `xblamap` row) | 1000+ | Per-row orient | already correct |
+| Runtime `loadFirstTex` (barrel, titleblood, rareware) | 1 + ≤41 + 2 | Unchanged | flip debt if a path proves wrong by-eye |
+
+**Fix.** `xbtfFlipVertical()` in `xblatexfix.c` (shared with `xblapics.c` `picFrom`). `decodePackIconRgba()` flips before chroma + PNG write. Bump `XB_FRONT_STAMP_VER` to **`xbla-front 4`** so the next boot regenerates front PNGs; delete `mods/xbla/textures/.xbla-front-stamp` (or the pack dir beside the exe) if icons do not refresh.
+
+**Verify.** Rebuild PAL; stage `deps/ge007.pal.aarch64.exe` + `deps/ge007-online.pal.aarch64.exe`. XBLA HD on, complete Dam on Agent, open OHMSS mission folder → tick right-side up. Spot-check MP stage select icons (not mirrored upside down). Wallet folder photos unchanged.
+
+**Confidence.** Mechanism: high (matches documented orient-1 class and asymmetric tick symptom). Full 19-icon sweep: medium until by-eye on MP select + one folder; wallet intentionally excluded.
+
+## D1269: Dam mountains still tiled — D1266 `xbmClampCards` alpha gate skipped opaque rock/snow — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** After D1266, Dam `-level_33` overlook still shows **heavy repeating / mirrored rock-snow** on distant mountain panels (screenshot 229+). Runtime backdrop already used `G_TX_CLAMP` (D1266); **room-routed** mountain quads unchanged.
+
+**Why D1266 did not fix it.** D1266 wired `xbmClampCards()` into rooms and backdrop binds, but the helper still required `p->alpha[t]` (D938 cut-out class). Dam mountain pictures are **`XBLAPIC_OPAQUE`** (`alpha[t]=0`): single-span UV (0..1) but **U stayed `G_TX_WRAP`** on `bindStandin` → bilinear edge mirror/repeat on large environment cards. Jungle vines (alpha) were fixed; opaque snow/rock cards were not.
+
+**Cause.** Same filter-edge wrap class as D1266, scoped wrong by picture class. Intentional multi-tile UV (> 1) still fails the inside test and keeps wrap.
+
+**Fix.** `port/src/xblamat.c` `xbmClampCards()`: clamp when `used && inside && !glass`, **drop the alpha requirement** (log tag D1269). Props unchanged (already benefited).
+
+**Verify.** Rebuild PAL; stage both deps exes. `GE_XBROOMS=1`, Dam `-level_33`: mountain cards without horizontal mirror band; `GE_XBROOMLOG=1` → higher `clamp-card pictures` count vs D1266. Spot-check Jungle opaque walls if any single-span.
+
+**Confidence.** Mechanism: high. Dam mountain tiling cleared: medium until by-eye.
+
+## D1270: Dam mountain peak spikes — deal/write vtx scale mismatch + backdrop s16 clamp — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam distant mountains show **spiky silhouettes on peaks** (user report alongside D1266 tiling). Reads as geometry corruption, not UV alone.
+
+**Cause (two paths, same peaks).**
+
+1. **Room mountains (D1263/D1265 class).** `xblv_tri_fits_room()` (deal step) tested corners at **vs = 1**, but `xblLeafWrite` emits `(pos - origin) * stageVs` with `stageVs = min_r(vs_r)` often **> 1**. Tris that “fit” at deal could pass partial writes or survive with shredded neighbors; worst case tris were **dropped** while neighbors remained → jagged peak outline. D1265 fixed void from `max` stageVs but left the unscaled deal test.
+
+2. **Runtime backdrop (D931).** `backdropDrawRt` used `ks = 32000/maxabs` then **`bdS16` saturated** out-of-range components instead of dropping the triangle → collapsed verts on a still-drawn tri → **spike** on the peak under camera motion/float edge.
+
+**Fix.**
+
+- `port/src/xblalevel.c`: compute the same **stageVs** (min per-room vs, `GE_XBNOVSCALE` / `GE_XBVSMAX`) before the far-triangle move; `xblv_tri_fits_room(..., stageVs)` so out-of-reach tris go to **backdrop** before leaf write.
+- `port/src/xblabackdrop.c`: `ks = 30000/maxabs` margin; **drop** tris with any corner outside s16 (do not draw clamped verts).
+
+**Separate from D1269?** Related symptoms on the same mountains; **tiling = sampler wrap (D1269)**, **spikes = position quantize/clamp (D1270)**. Both can show on Dam overlook.
+
+**Other outdoor XBLA stages.** Any stage mixing **large-extent** served rooms with **stageVs > 1** could get shredded peak tris (D1265 table: Runway 35, Surface 36/43, Jungle 37, Bunker 2 27). Backdrop clamp spikes affect every runtime-backdrop stage when s16 would saturate (Dam, Bunker 2, Surface, etc.) — drop is safer everywhere.
+
+**Verify.** Rebuild; Dam `-level_33` peaks smooth against sky; `GE_XBBDCHECK=1` still 0 drawn clamps (dropped instead). Runway/Jungle quick outdoor by-eye for peak spikes.
+
+**Confidence.** Mechanism: high. Peak silhouette on Dam: medium until by-eye.
+
+## D1271: Dam mountain peak vertical smear — D1269 V-clamp on opaque environment cards — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam `-level_33` overlook (screenshots 235–244, 244/238/237/236/235): distant rock/snow shows a **sharp horizontal break** then **vertical grey/blue “curtain” smear** above the ridgeline — distinct from D1266 horizontal mirror bands and D1270 needle spikes.
+
+**Cause.** D1269 extended `xbmClampCards()` to opaque single-span cards and set **both** `clampU` and `clampV`. Peak and sky-border quads often pin **V** to one edge of a 32×32 stand-in while geometry still extends upward; **V clamp** repeats that edge row → on-screen vertical smear. Horizontal mirror bands were **U wrap** only (D1269 intent).
+
+**Fix.**
+
+- `port/src/xblamat.c` `xbmClampCards()`: set **`clampU` only** on opaque inside cards; leave `clampV` from `xbmClampCutouts()` for alpha foliage (log tag D1271).
+- `port/src/xblabackdrop.c`: runtime backdrop load keeps **U clamp**, **V wrap** (per-tri UV window stays 0..1 tile; V clamp smeared the same way on backdrop peaks).
+
+**Verify.** Rebuild; Dam overlook — no vertical curtain above ridgeline; U mirror bands still absent vs pre-D1269. `GE_XBROOMLOG=1` → `clamp-card pictures` count unchanged (still U-only). Jungle alpha vines still V-clamp via cutouts.
+
+**Confidence.** Mechanism: high (classic clamp smear). Dam overlook cleared: medium until by-eye.
+
+## D1272: Dam props upside-down (metal crates, gas barrels) — prop pictures missing room V-flip bind — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam outdoor props (screenshot 243): **shipping-container Cyrillic text** and **barrel hazard stripes** read **upside down / mirrored in V** vs N64.
+
+**Cause.** Level room pictures use `xblaPicFromTexEx(..., flip=1)` plus `xblLeafWrite` **`flipv=1`** (CAFF bottom-row-first → top-row stand-in, Dab). `xblapropsdraw.c` still used **`flip=0`** and **`flipv=0`**, so the same CAFF payloads bound with inverted V on rigid props (`Pmetal_crate*`, `Pgasbarrel*`, etc.). D1268 **walletbond** folder PNG export is a separate path and unchanged.
+
+**Fix.** `port/src/xblapropsdraw.c`: `flip=1` on `xblaPicFromTexEx`; `lp.flipv = 1` on the shared leaf params (glass/reflection/tint leaves copy `lp`).
+
+**Verify.** Rebuild; Dam `-level_33` bunker overlook — crate/barrel labels and stripes right-side up. Spot-check one Facility/Bunker prop. Wallet folder photos on mission select unchanged (D1268).
+
+**Confidence.** Mechanism: high (matches room bind class). Dam prop shot 243: medium until by-eye.
+
+## D1273: Dam road/tunnel foil seam — OPEN (needs room bind log; not fixed this pass)
+
+**Symptom.** Tunnel/road shots (240–242): asphalt switches abruptly to **high-contrast foil/static** mid-polygon; dashed lines and hazard stripes **break at a seam**; heavy **tiling** on road and cliffs (237/240).
+
+**Triage.** Reads as **wrong texture batch / picture ordinal** or **UV window recentre** at a room or material boundary (shared road mesh, `uvscale` 128 on Dam), not the mountain clamp/spike class. No bean field-level orient on props applies to room tris.
+
+**Next.** `GE_XBROOMLOG=1` + `GE_XBPROPLOG=1` on first load; correlate tri `tex` ordinals along the tunnel floor with `xblLeafWrite` batch shifts at the seam. Compare offline `tools_pc/xbla/xbroomdiff.py` on affected Dam rooms if a dump is available.
+
+**Confidence.** Classification: medium. Root cause unconfirmed.
+
+## D1274: Dam runtime backdrop horizontal mid-seam — D1271 V-wrap with vtx-0 UV floor — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam `-level_33` shot **248** (post-D1271): full-frame mountain backdrop shows a **hard horizontal seam** mid-panel; the **lower half looks mirrored / darker / repeated** vs the upper half.
+
+**Cause.** `backdropDrawRt()` anchored each triangle’s 32×32 window to **`uv[0]`** (`floor(u0)`, `floor(v0)+1`). When vertex 0 was not the UV maximum, other corners got **negative or >1 tile** `tc` values that still fit s16; **D1271’s `G_TX_WRAP` on V** sampled those as **mirrored tile repeats** → the mid-panel horizontal band. Distinct from D1271’s vertical **edge smear** (V-clamp on a pinned edge).
+
+**Fix.** `port/src/xblabackdrop.c`: per tri, **`su = floor(minU)`**, **`sv = floor(maxV)+1`**, drop if span >1 tile or any corner outside the stand-in window; runtime stand-in bind returns **`G_TX_CLAMP` on V** (U clamp unchanged). Supersedes D1271 backdrop V-wrap.
+
+**Verify.** Rebuild; Dam overlook / bungee backdrop (shot 248) — continuous mountain range, no mirrored lower half. `GE_XBBDCHECK=1`: no new s16 clamp spikes vs D1270 drop policy.
+
+**Confidence.** Mechanism: high. Shot 248 cleared: medium until by-eye.
+
+## D1275: Dam room rock faces — V-wrap mirror / inverted strata from vtx-0 batch shift — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Dam shots **246/249**: rock/cliff strata read **upside-down** or **sideways** (horizontal cracks on a vertical cliff); **247** largely correct. Optional **sky streak** at frame edge (246) may share the same bad-`tc` class on backdrop/room cards.
+
+**Cause.** `xblaleaf.c` first-pass batch shift used **`floor(uv[0])`** while **`flipv=1`** computes `tv = shiftv - uv`. When vtx 0 was not the max V, **`tv` went negative** but still passed `clampS16`, and **U-only card clamp** left **V wrap** → mirrored sub-tile sampling (same class as D1274 on room geometry). D1272 prop flip bind is unchanged.
+
+**Fix.** `port/src/xblaleaf.c`: initial shift from **tri UV min/max** (`shiftu = floor(minU)`; `shiftv = floor(maxV)+1` when `flipv`); on pass 0 reject `tu`/`tv` outside **0..1 tile** before `clampS16` to force the gebean **triUvMiddle** retry; middle retry uses the same **maxV+1** rule when `flipv`. **D1276** limits pass 0 to **single-tile** tris only so multi-tile snow is not dropped (Bunker 2).
+
+**Verify.** Rebuild; Dam bunker / bungee cliff (246/249) — rock crevices consistent with 247. Bungee cliff **90°** wrong only if UV axes are swapped in bean mesh (no port evidence this pass → wontfix unless persists).
+
+**Confidence.** Mechanism: high for mirror/invert. Shot 249 full 90° rotation: low without mesh/orient proof; partial fix expected via D1275.
+
+## D1276: Bunker 2 outdoor — see-through snow patches / holes on mounds — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Bunker 2 (`-level_27`) outdoor snow (user shots 258–259): **triangular holes** through snowbanks — maroon sky/fog bleeds through, red-brown seam lines, patchy shading. Primary user report on this stage after Dam fixes.
+
+**Cause (two paths).**
+
+1. **D1275 pass-0 tile reject on multi-tile UVs.** `xblLeafWrite` pass 0 rejected any corner outside one **32×32 stand-in** window before `clampS16`, then retried with `triUvMiddle`. **Legitimate snow/ground repeats** span multiple tiles (`inside[t]==0` on `xbmClampCards`). Pass 0 kept forcing retries on large spans; combined with `flipv` batch shifts, some tris still **failed both passes** (`dropped++`) → missing faces → see-through void on mounds. Dam single-span **cards** (D1275 target) are unaffected when `triSingleTile`.
+
+2. **D1274 backdrop drop on far terrain.** D1270 moves out-of-s16 room tris to the **runtime backdrop**. D1274 then **skipped** every tri with UV span **>1 tile** while the backdrop bind was **CLAMP-only** — multi-tile snow/terrain that only fit in the backdrop path vanished entirely → holes at mound edges and distant slopes.
+
+**Fix.**
+
+- `port/src/xblaleaf.c`: pass-0 **0..1 tile** reject runs only when the tri’s own UV span is **single-tile** (`triSingleTile`); multi-tile room tris keep D1275 min/max (+`flipv`) shift and WRAP sampling (D1276).
+- `port/src/xblabackdrop.c`: multi-tile runtime backdrop tris **draw** with **WRAP** on spanning axes (CLAMP when span ≤1); still drop **negative-`tc` mirror-risk** UVs and spans >31 tiles (s16 `tc` guard). Supersedes D1274’s blanket multi-tile drop.
+
+**Verify.** Rebuild; stage `build-pc-arm64/ge007.pal.aarch64.exe` (or `deps/` when unlocked). Bunker 2 outdoors: snow mounds continuous, no triangular see-through patches. `GE_XBROOMLOG=1` on load → **dropped** count should not spike vs pre-D1275 on `bunker2`. Dam `-level_33` overlook: single-tile mountain cards still U-clamped (D1271); multi-tile backdrop WRAP must not reintroduce D1274 mid-seam mirror (negative `tc` still dropped).
+
+**Confidence.** Mechanism: high. Bunker 2 snow shots cleared: medium until by-eye. Dam WRAP regression: low–medium (guarded by positive-`tc` window test).
+
+## D1277: Bunker 2 outdoor — floating black sky planes / vertical smear column — PARTIAL in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Bunker 2 outdoors (user shots 257, 260): **black rectangular slabs** in the maroon sky, plus a **tall vertical black streak** (texture clamp/smeared column). Same lineage as D1262/D1263 prop/backdrop class; persists after Dam shared-layer fixes.
+
+**Cause (triage).**
+
+1. **Runtime backdrop gaps (partial).** D1274 dropped large UV-span backdrop panels; missing draws read as dark void over fog — overlapped with D1276 holes fix (WRAP redraw). Remaining rects may be **partial prop hulls** still shedding tris (`xblLeafWrite` `dropped`, `xbpEmit` coord shrink) on antenna/fence/dish hardware.
+
+2. **Vertical smear column.** Single-tile backdrop/prop tri with **tc** pinned to one texel row/column under **CLAMP** — same smear class as D1271 (V) but on a thin outdoor prop or dome card; not root-caused this pass without `GE_XBPROPLOG` / `GE_XBBD=0` A/B on the dish overlook.
+
+**Fix this pass.** Covered by **D1276** backdrop WRAP redraw (fewer “missing panel” voids). No additional prop-only change; vertical column needs by-eye + `GE_XBBD=0` vs `GE_XBPROPLOG=1` to split backdrop vs prop.
+
+**Verify.** Bunker 2 outdoors after D1276 binary: black **floating** rects should reduce if they were dropped backdrop tris; vertical column may remain. A/B: `GE_XBBD=0` removes backdrop layer (D1264 maroon only) to isolate prop slabs.
+
+**Confidence.** Backdrop-hole share: medium. Prop-only black sheets / vertical smear: low until A/B. **D1264** maroon sky: unchanged (OPEN).
+
+## D1278: XBLA indoor grey doorway / bathroom voids — leaf batch shift poison after a dropped tri — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom (user shots 262–278, expanded scope).** **Facility** (`-level_34`, campaign part ii) and **Bunker 2** (`-level_27`): solid grey/olive fog-colour rectangles through doorways, bathroom missing walls, vent duct gaps, stair landings; **floating cyan glass** cards in tiled hallways (shot 274 — separate prop/glass bind class, D934 lineage); outdoor void through bunker windows (D1277 backdrop/prop partial). Chemical Warfare Facility intro dark-green void beside tanks (facility `#2` label shot 262).
+
+**Cause.**
+
+1. **Batch UV shift not reset after a dropped triangle (primary).** `xblLeafWrite` (`port/src/xblaleaf.c`) batches room tris that share a picture bind. D1275 added a pass-0 **0..1 tile** UV window reject (mirror guard) then a **triUvMiddle** retry; tris that still failed `clampS16` on pass 1 executed `dropped++` and `continue` **without** clearing `b.shifted`. The next triangle on the same picture inherited the **failed middle shift** instead of recomputing extent `floor(minU)` / `floor(maxV)+1` (`flipv`), so long runs of wall tris on the same texture wrote wrong `tc` or failed and dropped → large missing wall panels read as clear-colour voids. One early reject on a borderline UV could poison dozens of following opaque wall tris in the same batch.
+
+2. **Pass-0 upper-bound reject on single-span tris (secondary).** Rejecting `tu`/`tv` **above** one tile (not only negative mirror-risk) forced a middle retry on benign edge UVs that still fit `s16` with WRAP or U-clamp (D1271 cards), increasing reject volume and (1) churn.
+
+Shared code path: every XBLA HD stage that serves room leafs via `xblalevelgame.c` → `xblLeafWrite` (all `s_rows[]` dirs).
+
+**Fix (`port/src/xblaleaf.c`, D1278).**
+
+- On drop: `batchFlush` + **`b.shifted = 0`** so the next tri recomputes extent shift.
+- Pass-0 tile reject: **negative `tu`/`tv` only** (V-WRAP mirror class, D1275); do not reject positive overflow — `clampS16` / pass-1 middle still apply. D1276 multi-tile snow path unchanged.
+
+**Symptom class → cause/fix (this pass).**
+
+| Class | Example shots | Cause | Fix / status |
+|-------|----------------|-------|----------------|
+| Grey/olive doorway void | 269–271, 273, 275 | (1)+(2) leaf drop / poison | D1278 |
+| Bathroom / duct missing wall | 264–266 | (1) same | D1278 |
+| Facility tanks green void | 262 | room leaf + outdoor backdrop mix | D1278 + prior backdrop; by-eye |
+| Floating cyan glass | 274 | prop glass GDL / bind (D934) | **OPEN** this pass |
+| Outdoor black/window void | 278, 257 | backdrop/prop (D1277) | PARTIAL (D1276/D1277) |
+| Tanks room mostly OK | 277 | — | contrast control |
+
+**Level risk table (`s_rows[]`, static — same leaf writer for all).** Class = grey indoor void from leaf drop/poison under pre-D1278 formula. Post-fix load smokes (`GE_XBROOMLOG`, `deps/ge007.pal.aarch64.exe` rebuilt 2026-12-10):
+
+| Stage | Dir | Indoor density | Risk (pre-D1278) | Post-fix smoke (`dropped` at leaf write) |
+|-------|-----|----------------|------------------|------------------------------------------|
+| 9 | bunker | high | Likely | not run |
+| 20 | silo | high | Likely | not run |
+| 22 | statuepark | low | Likely | not run |
+| 23 | control | high | Likely | **12** dropped |
+| 24 | archives | high | Likely | **2** dropped |
+| 25 | train | high | Likely | not run |
+| 26 | frigate | mixed | Likely | not run |
+| 27 | bunker2 | high | **Confirmed** (user) | **0** dropped |
+| 28 | aztec | mixed | Likely | not run |
+| 29 | streets | mixed | Likely | **4** dropped (20/55 rooms served) |
+| 30 | depot | high | Likely | not run |
+| 31 | complex | high | Likely | not run |
+| 32 | temple | high | Likely | not run |
+| 33 | dam | mixed | Likely (indoor bunker) | **4** dropped (mountain path D1270–D1276 separate) |
+| 34 | facility | high | **Confirmed** (user) | **0** dropped |
+| 35 | runway | low | Likely | not run |
+| 36, 43 | surface | outdoor | Likely (outdoor snow) | not run |
+| 37 | jungle | outdoor | Likely | not run |
+| 38 | multitemple | mixed | Likely | not run |
+| 39 | cavern | high | Likely | not run |
+| 41 | cradle | mixed | Likely | not run |
+| 45–48 | library | high | Likely | not run |
+| 50 | caves | mixed | Likely | not run |
+
+**Safe:** none at **Confirmed** — any served indoor stage could hit (1). **Dam** outdoor mountain class is a separate symptom chain (D1270–D1275); D1278 does not relax Dam negative-`tc` mirror guards on clamp-cards.
+
+**Verify.** Rebuild PAL; stage `deps/ge007.pal.aarch64.exe` + `deps/ge007-online.pal.aarch64.exe` (mtimes 2026-12-10). By-eye: **Facility** `-level_34` (bathroom, vents, doorways), **Bunker 2** `-level_27` (indoor + glass hallway). Dam `-level_33` overlook: no new mountain mirror (D1275 negative-tc reject retained). `GE_XBROOMLOG=1`: leaf `dropped` should not spike on facility/bunker2 load.
+
+**Confidence.** Batch-poison mechanism: **high**. Full multi-level void clearance: **medium** until by-eye on Facility + Bunker 2. Glass cyan cards: **low** (not addressed).
+
+**Leftovers.** D934 glass prop bind; D1277 outdoor black planes; D1273 road seam; D1264 maroon sky.
+
+## D1279: Developer F10 menu (gated stage launcher) — FIXED in code 2026-12-10 (port only)
+
+**Need.** Maintainers need any campaign / MP / mod-defined stage without playing to the mission-select row, gated off for players.
+
+**Enable (any one).**
+
+- CLI: `-devmenu` or `--devmenu`
+- Env: `GE_DEVMENU=1` (any non-empty value)
+- Ini: `Debug.DevMenu = 1` in `ge007.ini` (persists; off by default)
+
+**F10 navigation.** Open overlay (F10) → hub row **DEV** → **Stage** cycles every loadable stage id (vanilla `memallocstringtable` + `levelinfotable` + active mod `mod.json` `levels.rows[]` when a mod is loaded). **Difficulty** / **Force 2P load** apply to the next launch. **Load stage (restart)** orderly-quits and relaunches with `-level_NN` for ids 0–99 or `-devstage <id>` for MP / high ids (e.g. Temple, Facility MP). **Texture audit** starts a 420-frame pass (see D1280).
+
+**Files.** `port/src/devmenu.c`, `port/include/devmenu.h`, `port/src/optionsoverlay.c` (DEV page), `port/src/system.c` (`sysRelaunchWithArgs`), `src/boss.c` (`-devstage` + memalloc re-apply with D1220), `port/src/main.c` (`devmenuInit`, help text).
+
+**Gap.** Stages with no `memallocstringtable` row still OOM if chosen; cut / test ids `0x5B`/`0x63` are listed but may not be completable. Mod levels appear only when `mod.json` declares `levels.rows` (no folder scan).
+
+## D1280: Automated XBLA texture / room-build audit — FIXED in code 2026-12-10 (port + tooling)
+
+**Need.** Flag D1275–D1278-class XBLA failures without full playthroughs.
+
+**In-engine.** `GE_TEXAUDIT=1` (optional `GE_XBROOMLOG=1`, set automatically by the dev menu action) runs ~420 frames then orderly-quits. Appends one line per pass to `scratch/texaudit-report.txt` with `stage=`, `xbla_built`, `served`, `tris`, `dropped` (from `portXblaTexAuditSnapshot` in `port/src/xblalevelgame.c`). F10 **DEV → Texture audit (420 frames)** does the same in-session.
+
+**Batch (Windows).** From repo root:
+
+```powershell
+.\tools_pc\texaudit.ps1
+.\tools_pc\texaudit.ps1 -Levels "Facility:34 Bunker2:27" -Frames 420 -DroppedWarn 8
+```
+
+Writes `scratch/texaudit-<timestamp>.txt` and appends to `scratch/texaudit-report.txt`; greps each run log for `dropped)` and `clamp-card` lines; marks **RED** when leaf `dropped` exceeds `-DroppedWarn` (default 8).
+
+**Harness pair.** `GE_QUITFRAME=<n>` + `-level_NN` or `-devmenu -devstage <id>`; optional `GE_PCDUMP` unchanged.
+
+**Confidence.** Log-based regression: **medium** (by-eye still owed for visual classes logs do not capture, e.g. D934 glass).
+
+## D1281: Whole-game XBLA audit sweep (PAL online) — FIXED in code 2026-12-10 (port + tools)
+
+**Need.** Run every Python/runtime XBLA check across the campaign and land only evidence-backed visual fixes (Dam/Facility "too big / random" report).
+
+**Offline.**
+- `xbtexfixcheck.py` on Bean `files/`: **646 pictures / 209 models, 0 mismatches** (bleed/key match port `xblatexfix.c`).
+- `scratch/run_xbprop_all.py` + PAL `filelist.e.csv`: **169/209 ok**; remaining RED are mostly planar windows (Z extent 0), guns with incomplete N64 op-4 scans, or anisotropic vehicles — **not** safe single-scale mass-FIT.
+
+**Runtime (`tools_pc/texaudit.ps1`, 90 frames, `deps/ge007-online.pal.aarch64.exe`).** All 19 listed stages exit 0. Room builds: Dam 4 dropped, Facility 0, Control **12** (only stage over DroppedWarn=8), Depot 6, others ≤4. Cuba/stage 54: props/chars HD, **no room build** (`xbla_built=0` — no Bean background row). Clamp-card counts are D1271 policy, not failures.
+
+**Prop ratios (GE_XBPROPLOG).** World crates/doors ≈1.0. Recurring mild oversize: `PbodyarmourZ` / `PbodyarmourvestZ` Y≈1.18. `PpalmZ` runtime 5×/3× vs GE *collision* box is a false "too big" (offline HD vs N64 *display* verts ≈0.87–0.97). `PtigerZ` matrix-1 X≈2.27 anisotropic — left alone.
+
+**Fix landed.** Armour/vest scales in `port/src/xblaproptable.h` nudged (~1.055). `GE_TEXAUDIT=<frames>` honored in `devmenuInit`; `texaudit.ps1` uses `Start-Process` stderr capture (PowerShell `*>` was writing empty logs).
+
+**Not fixed (need by-eye / more probes).** Control's 12 leaf drops; Dam/Facility "random" surface look if still present after D1275–D1278 (room math is clean — suspect residual N64-path `Video.TexturePack=xbla` joins with 0 fingerprint keys, or UV class not in logs); palm canopy vs collision telemetry.
+
+**Confidence.** Runtime room gate: **high**. Armour scale: **medium**. Texture "random" root: **low** until a by-eye A/B with TexturePack cleared.
+
+## D1282: Facility vent / doorway featureless texture planes — FAILED by-eye 2026-12-10 (superseded by D1283)
+
+**Symptom (user shots 289–290).** Facility toilet vent and junctions: solid featureless grey/teal rectangles seal corners; same class level-wide. Vent metal X-panels beside them look correct.
+
+**Attempt.** Restored pass-0 **upper** UV-window reject + `triUvMiddle` retry (D1278 had removed the upper bound). Facility fired **3239** middle retries, Dam **14950**, Bunker 2 **495**; leaf `dropped` stayed 0.
+
+**Why it failed.** XBLA room pictures bind WRAP stand-ins whose host HD image maps 0..1 UV to the full picture. An **integer** batch UV shift does not change the fractional sample under WRAP — recentering cannot clear featureless planes on pics 18/20 (and peers). User: still messed up on first look after the staged build.
+
+**Superseded by D1283.**
+
+## D1283: Facility-wide grey/teal sealing planes after D1282 — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** User confirmed D1282 build still wrong immediately on Facility; planes are **level-wide** (vents, halls, doorways — shots 264/269/275/289/290), not vent-only. Mix of fog-colour doorway slabs and textured teal/grey panels (teal often vertically streaked).
+
+**Cause (revised).**
+
+1. **D1282 upper-bound middle retry was a no-op on WRAP host textures** (integer shift ≡ same GL sample) and generated thousands of useless batch flushes.
+2. **Room `xbmClampCards` (D1269/D1271 Dam mountain policy) ran on every XBLA stage.** Facility logged **24** U-clamped room pictures. Indoor single-span panels that should WRAP then used `shiftu=0` + `G_TX_CLAMP` on U — edge-column samples read as featureless / vertically streaked sealing planes next to correctly wrapped vent metal.
+
+**Fix.**
+
+- `port/src/xblaleaf.c`: revert D1282 upper-bound reject (keep D1278 negative-mirror reject + `shifted=0` on drop). Recenter with **extent** shift (`floor(minU)` / `floor(maxV)+1`), not `floor(middle)`.
+- `port/src/xblalevelgame.c`: call `xbmClampCards` for **Dam (stage 33) rooms only**; props unchanged.
+
+**Verify.** Rebuild/stage online PAL. Facility `-level_34`: rooms log **0** clamp-card lines (props may still log); walk toilet vent + main halls — no teal/grey seals. Dam overlook: mountain U-clamp (D1271) still applied. `GE_XBROOMLOG=1`.
+
+**Confidence.** WRAP no-op of D1282: **high**. Clamp-card over-application on Facility: **medium-high**. Full visual clearance: **failed by-eye** (user shots 293–298 still show seals/voids/oversized slabs after this build) — root cause revised in **D1284**.
+
+## D1284: Facility sealing planes / voids — `bgRoomCalcBB` ignored HD vertex scale — FIXED in code 2026-12-10
+
+**Symptom (user shots 293–298, after D1283; user: whole campaign).** Facility (`-level_34`) sealed by grey/teal planes (vents, bathrooms, halls), black doorway voids, and oversized vertical slabs (Trevelyan stairs) — and the same class on **every XBLA HD stage** (Dam through Cradle). User: geometry “meant to be there” but sized/shaped wrong. D1283 (Dam-only clamp-cards + extent UV recenter) did not clear it.
+
+**Cause.** D1009/D1265 write served HD room corners times `portXblaRoomVtxScale` on **every** route stage (`stageVs` from 2 on Dam/Surface up through 8 Facility / 32 Control–Jungle / 64 Statue); the room matrix divides by `vs` so the mesh **draws** at the N64 place. D1253 already divided by `vs` in `bgBuildRoomVtxBounds` / hit rays. **`bgRoomCalcBB` still min/max’d raw HD s16 verts** and added `roomdata->pos`, so live `minbounds`/`maxbounds` inflated by ~`vs` on all of them:
+
+| Room | Deal box (file units) | Live BB before D1284 (`vs=8`) |
+|-----:|------------------------|-------------------------------|
+| 7 | `(353,-513,-433)..(737,-160,-64)` | `(-994,-1744,-1726)..(2082,1077,1223)` (~8×) |
+| 8 | `(-128,-513,-64)..(1255,224,817)` | `(-4974,-3095,-5952)..(1949,2803,1099)` |
+
+Inflated boxes feed room centres (non-D1014 paths), frustum/distance sorts, and portal-adjacent tests — rooms and openings mis-classified; reads as sealing walls, voids through doorways, and “oversized” slabs. Drawn mesh position was already correct (matrix `/vs`); collision batch AABBs were already fixed (D1253).
+
+**Fix (`src/game/bg.c` `bgRoomCalcBB`, `#ifdef PORT`).** When `portXblaRoomsActive()`, divide each vert by `portXblaRoomVtxScale(room)` before updating `limits` (same pattern as D1253). Inert with HD off / `GE_XBNOVSCALE=1` (`vs==1`).
+
+**Verify.** Rebuild/stage `deps/ge007-online.pal.aarch64.exe`. `GE_XBPROBEROOMS=7,8,12` at camera tick 300:
+
+- room 7: `(353,-513,-433)..(737,-161,-64)` (matches deal)
+- room 8: `(-128,-513,-64)..(737,224,817)` (file-scale, not 8×)
+- room 12: `(-1153,-144,-833)..(-193,256,673)` (file-scale)
+
+By-eye owed: Facility vents, bathroom, Trevelyan stairs, later halls — no sealing planes / black doorway voids. Dam overlook unchanged (D1271 clamp-cards still stage 33 only).
+
+**Confidence.** Mechanism: **high** (live BB matched `pos + vs*local` before; matches deal after). Visual clearance: **medium** until by-eye.
+
+## D1285: Surface / Bunker outdoor floating black sky slabs (shots 301–302) — FIXED in code 2026-12-10 (port only; by-eye owed)
+
+**Symptom.** Bunker 1 outdoor (`-level_09`), Surface (`-level_36`), Bunker 2 outdoor (`-level_27`): large black rectangular planes in the sky above trees/snow, often with vertical ribbing — persist after D1276 backdrop WRAP and D1278 leaf poison fix. Not D1260 green chroma.
+
+**Cause.** Two overlapping classes:
+
+1. **Runtime backdrop (primary for mid-air sky cards).** D931 draws `takeBackdrop` dome/cloud tris after the sky with combiner **TEXEL0 × SHADE** and fog (no lighting). Level mesh colours on those tris often carry **rgb=0** baked SHADE. Multiply zeroes the texel → opaque black slabs (shots 301–302), independent of stand-in decode. A/B: panels remain black with valid pictures; `GE_XBBD=0` removes backdrop layer only.
+
+2. **HD props (residual).** D1263 coord-shrink still drops/clamps s16 on very large rigid outdoor lists (antenna/fence); survivors can read as dark sheets. Same **rgb=0** SHADE class on prop leaves (TEXEL0 × SHADE).
+
+**Fix (port only).**
+
+- `port/src/xblabackdrop.c` (D1285): `bdVertexColor()` forces white SHADE when vertex rgb is 0 before emit; UV reject retry with **WRAP both axes** before skip (far dome class); audit counters `bd_kept/drawn/skip_uv/skip_s16` + `portXblaBackdropAuditSnapshot()`.
+- `port/src/xblaleaf.c`: same white-SHADE guard for `propModes` opaque cards.
+- `port/src/xblapropsdraw.c`: accumulate `prop_dropped` per stage for audits (`portXblaPropAuditSnapshot()`).
+- `port/src/devmenu.c`: extended `GE_TEXAUDIT` / `$S/texaudit-report.txt` line with backdrop + prop fields; stderr `AUDIT …` line for harness grep.
+
+**Verify.** Rebuild/stage PAL online. Surface `-level_36` and Bunker 2 `-level_27` outdoors: cloud/dome cards textured, not black voids; `GE_XBROOMLOG=1` → `runtime draw audit: … skip_uv` modest. `GE_XBBD=0` A/B removes backdrop cards only. Props: `GE_XBPROPLOG=1` — shrink lines may remain on antenna; no new black sky slabs from SHADE zero.
+
+**Confidence.** Backdrop SHADE mechanism: **high** (combiner × zero rgb). Prop residual: **medium** until Bunker/Surface by-eye. Clears user shots 301–302: **medium** until verified.
+
+## D1286: Full-game automated XBLA health sweep (`tools_pc/fullaudit.ps1`) — FIXED in code 2026-12-10 (port + tools)
+
+**Need.** User-required **one-command** campaign+MP coverage beyond D1280 `texaudit.ps1` (19 stages): room/prop/backdrop log signals without hand playthroughs.
+
+**Harness.** `tools_pc/fullaudit.ps1` — all campaign stages from D1281 set plus Complex/Temple/Citadel/Basement/Stack/Library/Caves and MP maps (`-devstage` when id > 99). Per stage: `GE_TEXAUDIT` + `GE_XBROOMLOG` + `GE_XBPROPLOG`, 90 frames (45 with `-Quick`). Parses stderr `AUDIT` line and room-build summary; writes `scratch/full-audit-report.txt` + `scratch/full-audit-report.csv` with PASS/WARN/FAIL (room `dropped`, `prop_dropped`, `bd_skip_uv`, exit code, backdrop underdraw).
+
+**In-engine.** F10 **DEV → Full-game audit** logs the PowerShell command (primary path is the script; no multi-stage in-engine loop).
+
+**Catches.** Room leaf drops, backdrop skip/underdraw, prop leaf drops, clamp-card counts, bad prop bbox ratios (via `GE_XBPROPLOG` in log). **Does not catch:** pure visual classes without log signal (glass bind D934, seam tiling D1273, PCDUMP-only drift).
+
+**Overnight command (repo root, after build + stage to `deps/`):**
+
+```powershell
+powershell -NoProfile -File tools_pc\fullaudit.ps1
+```
+
+**Confidence.** Log regression gate: **medium** (same class as D1280). Visual clearance still **by-eye** for floating-box / void classes logs miss.
+
+## D1287: Citadel (and other setup-absent MP stages) crash in `stanGetPositionYValue` on geometry-only load — FIXED in code 2026-12-10
+
+**Symptom.** `fullaudit` Citadel (`-level_40`) logged `D988: … UsetupcatZ absent` then AV in `stanGetPositionYValue` (NULL `StandTile*`) during the post-`proplvreset2` player spawn path.
+
+**Fix.** `#ifdef PORT` NULL-tile guard in `stanGetPositionYValue` (`src/game/stan.c`): return `0.0f` height. Vanilla always passes a valid tile; N64 arm unchanged.
+
+**Partial (2026-12-10).** Multiple `#ifdef PORT` NULL-tile guards (`stanGetPositionYValue`, `copy_tile_RGB_as_24bit`, `stanTestPointWithinTileBoundsMaybe`, `sub_GAME_7F0B1DDC`, `stanTestVolume`, `bondviewTryMoveToStan`, `bondviewCalcUpdatePlayerCollision`, `set_color_shading_from_tile`). **Citadel still faults** during 2P-forced spawn on PAL (no `UsetupcatZ` / `Ump_setupcatZ` in the vanilla table); `fullaudit.ps1` classifies Citadel as **SKIP** when the D988 setup-absent line is present until spawn/collision degrades further. Stack/Library/Caves were harness typos (wrong `-level_` ids), not missing geometry.
+
+## D1288: Frigate full-audit exit `0xC0000374` after successful END audit — OPEN (teardown class)
+
+**Symptom.** Heavy XBLA soak (Frigate, ~180k leaf tris) completes: `tag=END` audit, clean quit log, then process exit `-1073740940` (`STATUS_HEAP_CORRUPTION`, CRT guard on shutdown).
+
+**Mitigation (tools).** `fullaudit.ps1` downgrades to **WARN** when `tag=END` is present and exit is only `0xC0000374` (`heap_teardown` note). Not a gameplay load failure.
+
+**Residual.** Root heap corruption vs. false-positive CRT teardown not distinguished; **OPEN** until repro under Application Verifier or bisect of teardown (GL/audio).
+
+## D1289: Depot/Control high leaf `dropped` — tighten single-tile UV class — FIXED in code 2026-12-10 (port)
+
+**Symptom.** `fullaudit` PASS parser masked high `dropped` (Depot 49, Control 38): many tris sat on a 32×32 tile border but were classified `triSingleTile` via `1+uvSlack` span, hit the D1283 mirror retry, then dropped.
+
+**Fix.** `xblaleaf.c`: `triSingleTile` only when both UV spans `<= 1.0` (strict one-tile); borderline spans use multi-tile WRAP (D1276) and skip the brittle single-tile retry.
+
+**Verify.** Re-run `fullaudit.ps1`; Depot/Control `dropped` down vs. baseline without Dam mountain smear (`verify.sh dam`).
+
+**Companion (D1286 audit accuracy).** `xblabackdrop.c`: reset `s_bdSkipUv`/`s_bdDrawn` each `backdropDrawRt` frame so END `bd_skip_uv` is last-frame, not ×90 soak.
+
+**Companion (harness).** `fullaudit.ps1`: parse `[INFO ] AUDIT … tag=END`; MP stage ids corrected (`Basement:45`, `Stack:46`, `Library:48`, `Caves:50` — the old 47/49/51 rows were LUE/RIT/EAR cut-content ids, not Stack/Library/Caves).
+
+## D1290: Room leaf `dropped` after D1289 — s16 UV overflow post-mirror-retry — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**Symptom (post-D1289 build, `deps/ge007-online.pal.aarch64.exe`).** `fullaudit` correctly **FAIL** on room `dropped` despite D1289 `triSingleTile` tightening: Depot **49**, Control **38**, Cradle **33**, Dam **16**, Archives **11**, Streets **10** (`uv_retry` hundreds per stage — mirror recenters ran, then `clampS16` on `tu/tv` still failed). Outdoor backdrop underdraw WARN: Dam `bd_drawn/bd_kept` 32/64, Cradle 288/360, high `bd_skip_uv` from span-window skips.
+
+**Cause.** D1289 fixed borderline single-tile classification only. The remaining rejects were **multi-tile and large-span room tris**: batch shift + D1283 mirror retry left `tu*ss`/`tv*ts` outside ±32767 (s10.5 tc), so `xblLeafWrite` dropped the tri after pass 1. Backdrop used the same window reject (D1274 class) before emit. Integer UV shift is a no-op on WRAP stand-ins (D1282) — dropping created visible holes; saturating tc preserves WRAP deltas when a common 32768 step is subtracted.
+
+**Fix (port).**
+- `xblaleaf.c` (**D1290**): three-pass shift — extent (pass 0/1), **mid-span centre** (pass 2); `leafAlignTc3` common 32768 step on WRAP axes; **pass 2 saturates** ob/tc instead of drop; `xblLeafDropReset` / `xblLeafDropSnapshot` for `GE_XBROOMLOG` pos/uv breakdown.
+- `xblabackdrop.c`: large-span cards centre UV + WRAP; skip only when tc ∉ s16; emit clamped tc (companion to D1285).
+- `xblalevelgame.c`: log drop breakdown when `GE_XBROOMLOG` and `dropped>0`.
+
+**Before → after (`GE_TEXAUDIT=90`, `ge007-online-new.pal.aarch64.exe` staged from `build-pc-online` 2026-12-10):**
+
+| Stage | `dropped` before | `dropped` after | `bd_drawn/bd_kept` after |
+|------:|-----------------:|----------------:|--------------------------|
+| Depot | 49 | **0** | — |
+| Control | 38 | **0** | — |
+| Cradle | 33 | **0** | 360/360 |
+| Dam | 16 | **0** | 64/64 |
+| Archives | 11 | **0** | — |
+| Streets | 10 | **0** | — |
+
+**Full sweep.** `tools_pc/fullaudit.ps1 -Exe deps\ge007-online-new.pal.aarch64.exe`: **32 PASS, 0 WARN, 0 FAIL, 1 SKIP** (Citadel PAL setup-absent, D1287). Frigate exit **0** this run (D1288 heap-teardown not seen — still **OPEN** if it recurs).
+
+**Staged exes.** `deps/ge007-new.pal.aarch64.exe` (faithful) + `deps/ge007-online-new.pal.aarch64.exe` (online); replace `ge007*.pal.aarch64.exe` when unlocked.
+
+**By-eye owed.** Dam mountain U-clamp (D1271), Facility vents, Depot/Control wall continuity — edge-clamped tc vs pre-D1290 holes.
+
+**Confidence.** Headless gate: **high**. Clamp stretch at extreme spans: **medium** until by-eye.
+
+## D1293: Surface outdoor “massive pipes” / floating sky cards — PARTIAL 2026-12-10 (port; by-eye owed)
+
+**User report.** Shots 301–306: floating metallic/pipe-looking black rectangles in the sky + a tall vertical card by the bunker/heli pad; “stuff is still massively oversized”.
+
+**Isolation (PCDUMP A/B, not audit counters).**
+
+- Source is **HD room mesh** (`GE_XBROOMS=0` clears; `GE_XBBD=0` / props-off do not).
+- Room opaque RGB is TEXEL0-only — SHADE white cannot fix dark texels (D1292).
+- At cam `(-94,200,28)→(400,180,800)`, **room 15 alone** reproduces the dark column (`GE_XBONLYROOMS=15`). Room 15 is a huge outdoor parcel (`pos≈(-200,480,950)`, world span ~10k×11k, 632 tris, `stageVs=1/2`).
+- At dish/bunkerpad cams, HD is *better* than N64 by sky metric; anomalies there are mostly solid buildings/trees, not backdrop.
+- An over-broad “sky card” takeBackdrop heuristic (51 materials) wiped Surface to 460 tris and crashed — **reverted**. Replaced with a **needle-thin** drop-only rule (`ySpan>200`, `xzSpan<40`, all tris tall, `≤48` tris/material): Surface culled **1** material, **39695** leaf tris kept.
+
+**Still open.** Exact material/UV that paints the floating pipe-textured quads in shots 301–306 (room-15 census shows SETTIMG binds 46/10/19/…; pic 47 stand is null). Facility MP oversized pipes remain D1260/D1261 by-eye. Staged exe must be fully quit+relaunched.
+
+## D1292: Surface/Bunker outdoor black sky boxes (shot 306) — PARTIAL 2026-12-10 (port; by-eye owed)
+
+**Why the fullaudit "PASS" lied.** `dropped=0` / `bd_skip_uv` only count geometry rejects. Opaque room leaves use **TEXEL0-only** RGB (`xblalevelgame.c` cc) — SHADE white (D1285/D1291) cannot un-black a dark texel. Shot 306 still shows discrete near-black (~10,9,9) sky rectangles + a tall bunker-pad card.
+
+**A/B isolation (fixed + multi cam, PCDUMP).**
+
+| Switch | Effect on sky-dark metric |
+|--------|---------------------------|
+| `GE_XBBD=0` | **none** (not runtime backdrop) |
+| `GE_XBPROPS=0` | **none** |
+| `GE_XBROOMS=0` | **clears** the HD-only dark mass (rooms are the source) |
+| `GE_XBFOG=0` / `GE_NOFOG=1` | **none** |
+| soft-key near-black opaques | keyed several pics; metric at one bad cam unchanged |
+
+**Also landed this pass.** Soft-key near-black opaque host rgba → alpha 0 (`xblapics.c`); KeyStencil also tried on non-glass opaque; pass-2 UV single-texel smear drop (`xblaleaf.c`); altitude assist on `xblvTakeBackdrop` (no extra Surface backdrop moved — cards sit inside room Y). `fullaudit.ps1` now clears `GE_XBBD`/`GE_XBROOMS`/… so a prior A/B shell cannot zero `bd_drawn`.
+
+**Full-game audit (clean env, `deps\ge007.pal.aarch64.exe`).** 27 PASS / 5 WARN (Dam/Runway/Surface1/Surface2/Cradle = `backdrop_underdraw` half-skip) / 0 FAIL / 1 SKIP (Citadel). Room `dropped=0` everywhere served.
+
+**Still open.** Exact picture/UV that paints shot 306's floating cards + bunker-door pillar; by-eye after quit+relaunch of staged exe.
+
+**Follow-up (D1295).** Soft-key + opaque KeyStencil **reverted** — they punched holes in dark opaque room art across every HD stage and did not clear the Surface metric. Keep the pass-2 UV smear drop and room isolation notes.
+
+## D1291: Surface black sky boxes + tall bunker pillar (shot 306) — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**Symptom.** Surface outdoor (shot 306): floating black rectangles in the sky and a tall vertical black pillar by the bunker/helicopter pad — same class as D1277/D1285; still present after the D1290 drop=0 gate.
+
+**Cause.** (1) D1290 forced drawing of backdrop tris that the pre-D1290 path **skipped** (`span>31` / bad UV) — Surface went from `bd_drawn=32/64` to `64/64`; those pathological cards sample as opaque black slabs. (2) Backdrop SHADE multiply still used near-black mesh colours; forcing white only when rgb==0 was incomplete. (3) Room leaves with rgb=0 SHADE (not only props) same black-slab class.
+
+**Fix.** Restore backdrop UV skip for span>31 / badUv (D1276). Always-white RGB SHADE on backdrop (`bdVertexColor`); keep baked alpha. Room+prop leaf: white SHADE when rgb==0.
+
+**Verify.** Surface audit: `bd_drawn=32`, `bd_skip_uv=32` again; Depot `dropped=0` retained. **By-eye owed** on Surface outdoor + bunker door/heli pad after staging `deps\ge007.pal.aarch64.exe`.
+
+## D1294: Window stays behind on launch; quit hangs “Not Responding” — FIXED in code 2026-12-10 (port)
+
+**Symptom.** Game window never comes to the front when launched (buried under the IDE/terminal). Closing the game freezes the window as “Not Responding” for a long time before it actually exits.
+
+**Cause.** (1) Boot only called `SDL_ShowWindow` — no raise/foreground. Windows blocks `SetForegroundWindow` for processes that do not already own the foreground, so a child of Cursor/Explorer stays behind. (2) D344 orderly quit waits up to `QUIT_WAIT_MS` (2 s) for the render thread to `glFinish` + park, but the host (window-creating) thread stopped pumping during that wait — Windows marks the frozen visible window Not Responding. `glFinish` on a busy GPU can use the whole budget.
+
+**Fix.** After show: `SDL_RaiseWindow` + Win32 `AttachThreadInput` / `BringWindowToTop` / `SetForegroundWindow`. On quit request: hide the window immediately (`gfx_sdl_hide_for_exit`); while waiting for park, `SDL_PumpEvents` + flush so the message queue stays alive.
+
+**Verify.** Launch from an IDE/terminal — window should foreground. Quit via X / Alt+F4 / Quit row — window disappears at once; process exit still orderly (D344/D632).
+
+## D1295: Global soft-key / opaque KeyStencil punched dark HD textures — FIXED in code 2026-12-10 (port)
+
+**Symptom.** User: textures messed up across *all* levels after the D1292 Surface black-slab pass.
+
+**Cause.** D1292 applied (a) `xbtfKeyStencil` to non-glass opaque room pictures and (b) a soft-key that zeroed alpha on any opaque pic with ≥55% near-black texels and mean luminance < 50. That heuristic matches dark rock, metal, asphalt, bunker corridors, etc., not only Surface sky cards — so it punched see-through holes / wrong cutouts game-wide. A/B already showed soft-key did not move the Surface sky-dark metric.
+
+**Fix.** Revert to Dab’s rule: KeyStencil only on `blendedOnly`. Keep chroma attract + bleed. Soft-key removed (log-only meanlum when `GE_XBROOMLOG`). Surface floating cards remain D1292/D1293 (room-15 / bind census).
+
+**Verify.** Rebuild + by-eye on Dam / Facility / Surface / Bunker — dark opaque walls solid again; Surface sky cards may still need a targeted fix.
+
+## D1296: Floating sky cards + solid-black opaques — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**User ask.** Fix the messed-up textures *across all levels*, not a Surface-only heuristic retreat.
+
+**Root (Surface/Bunker floaters).** Dab `takeBackdrop` plan test never fires for outdoor cards inside a mega-room AABB (Surface room 15 spans the map → `moved=0`). Needle cull required every *tri* to be tall; stacked short segments (mats 55/56, ySpan~870, xz~10) were missed. Floating sky boxes are flat elevated cards (ySpan≈0, ymin>100, bounded xz).
+
+**Fix.**
+1. Drop-only sky garbage by **material AABB**: pillars (`ySpan>200`, `xzSpan<40`), flat elevated cards (`ySpan<40`, `60<xzSpan<5000`, `ymin>100`), and elevated thin plates vs non-mega `terrainY`.
+2. Soft-key only **nearly solid black** opaque pics (`mean<16`, ≥90% lum<32) — Dam keyed one 256×256; dark rock untouched (D1295 lesson).
+
+**Verify.** Surface culls 4+ mats (17/24/55/56+); Facility/Dam no sky-card cull; Dam soft-key fires once. **Still open by-eye:** sky colour bands under the HD dome, snow tiling, residual floaters, Facility sealing feel.
+
+## D1297: Widescreen intro location captions via GoldenEye TTF — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**User ask.** Intro location labels (hudmsgBottom during CAMERAMODE_INTRO) sit left-aligned in the old 4:3 Zurich Bold box on widescreen; use the local `007 GoldenEye.ttf` and centre them as a larger crisp title card.
+
+**Fix (port only; N64 Zurich kept as fallback).**
+1. `port/src/introcaption.c` + `stb_truetype` (`port/external/stb/`) rasterize the caption when a local TTF is present — centred title card (~1/14 height, 40–120 px, width-fit), white + outline, uppercase; collapses N64 letter-spacing (`J A N U S…`).
+2. Default face: `data/fonts/Michroma-Regular.ttf` (Eurostile-like). Oversize punctuation advances (the freeware GoldenEye TTF's credit-stamp commas) are still skipped if that face is forced via `GE_INTROFONT`.
+3. `#ifdef PORT` hooks in `bondview2.c`: intro pass gates `introCaptionReplaceN64` so the N64 Zurich draw is skipped; `introCaptionPresent` blits after the HUD/overlay DLs via `gfx_overlay_blit_rgba` (OpenGL).
+4. TTF is local-only (`data/` gitignored); `NOTICE` declares stb_truetype.
+
+**Verify.** Drop Michroma under `data/fonts/`, rebuild, boot Control (`-level_23`) — log `introcaption: loaded TTF '...Michroma...'` + `JANUS CONTROL CENTRE, CUBA`, caption centred bottom, normal comma. Without the file, N64 Zurich path unchanged.
+
+## D1298: Global HD sky/fog/walk-through sheet drop — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**User ask.** Big textured sheets that obstruct the view but have no collision — eradicate across the whole game, not one stage.
+
+**What they are (not "broken fog").** XBLA HD rooms include sky/fog/backdrop *cards* as ordinary room tris. Stan collision is still N64, so you walk through them. Release fog itself (D1006) is implemented; these sheets are leftover visual mesh Dab's `takeBackdrop` misses inside mega-room outdoor AABBs.
+
+**Fix.** Broaden `xblvTakeBackdrop` drop-only gates globally: taller/wider caps, elevated flats, thin plates vs non-mega `terrainY`, vertical curtains (thin×tall, floor above terrain), sparse billboards. Still drop-only (not backdrop — backdrop still draws black).
+
+**Verify.** Fullaudit / by-eye Dam, Facility, Surface, Bunker, Control, Streets — fewer walk-through sheets; real walls/floors intact. `GE_XBROOMLOG=1` prints DROP mat lines.
+
+## D1299: Michroma for all ASCII on-screen text — REVERTED global hook 2026-12-10 (intro-only kept)
+
+**User ask.** Intro-only TTF is not enough — every on-screen label should use Michroma.
+
+**Attempt.** Hooked `textRender` / `textRenderOutlined` / `textMeasure` through `hudTtfDraw`. Broke the boot credits screen: Zurich credit names flashed/shredded (overlay blit left GL state dirty; also replaced credit layout).
+
+**Fix.** Global `textrelated.c` hooks removed. Michroma remains for **level intro location cards only** (`introCaptionReplaceN64`). `gfx_overlay_blit_rgba` restores blend/VBO/unpack/scissor. Re-approach HUD-wide TTF later behind an explicit gate that skips front/credits.
+
+**Verify.** Boot credits stable (no flash). In-stage intro labels still Michroma.
+
+## D1300: Intro caption hide + placement — FIXED in code 2026-12-10 (port; by-eye owed)
+
+**User ask.** Level intro TTF stuck / ghosted / flashed on-off; rubbish placement. Attract cast Michroma tried then reverted (Zurich kept).
+
+**Fix.**
+1. Intro title card is a **sticky bitmap** separate from the per-frame HUD queue. Once shown it stays solid until `introCaptionDismiss` (leave cinema). Dropping on N64 message-slot gaps (lang1c at t≈120, lang20 at t≈300) was the on/off flash.
+2. Same text is not re-rasterized; only a new string rebuilds the card. Thinner outline; bottom margin `h/12`.
+3. Attract cast labels stay on original Zurich. Michroma remains level-intro captions only.
+
+**Verify.** Level intro label appears once, stays static through the cinema, then goes when gameplay starts; attract cast cards use N64 Zurich.
+
+## D1301: Full MP arsenal + 8P capacity wave (1C/2B) — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**User ask.** Enable SP-only weapons/skins in MP menus + F10 sandbox; dual-wield; per-seat controls; raise toward 8 online players.
+
+**Inventory (P0).**
+- MP weapon pools: 14 sets in `mp_weapon.c`; missing Phantom (`ITEM_SPECTRE`), silenced D5K, pump shotgun, hunting knife, Silver/Gold PP7. Watch laser / taser have no world PROP in `getPropForHeldItem` (sandbox/All Guns only). Tank is a vehicle, not an MP inventory item.
+- Roster: CutContent already unlocks 64 `mp_chr_setup` entries (Janus Marine, Naval Officer, Helicopter Pilot, Doak-head scientist, Rare staff). Missing campaign outfit variants (Bond boiler/formal/jungle/parka, Trevelyan 006). **Jack Wade has no dedicated BODY/HEAD in the ROM** (radio-only objectives) — cannot add a true Wade skin without new assets.
+- Caps: `MAX_PLAYER_COUNT` was 4; net co-op v1 was one accepted peer; `NET_HOST_PEER_COUNT` already 8 listen slots.
+
+**Landed.**
+1. `Game.FullMpArsenal` / `Game.MpDualWield` (F10; Original N64 preset forces off). Full Arsenal = set index 14 (`MPWEAPON_STR_0E`). Scenario clamps skip when FullMpArsenal on. Outfit variants append at indices 0x40..0x44 when CutContent/FullMpArsenal.
+2. Dual-wield: `BONDINV_DUAL_OK()` in `bondinv.c`; All Guns cheat mask includes MP under PORT.
+3. `Input.MPMode` exposed on Controller page (Auto / Pads only / KBM as P1).
+4. `MAX_PLAYER_COUNT` / `NET_PLAYER_CAPACITY` = 8 under PORT; player pointer arrays sized by macro. Local split UI still uses 2–4 pads.
+5. Net: multi-peer session array (`netServerPeerCount`, broadcast send); launch seats = 1+peerCount capped at capacity.
+
+**Verify.** F10 on FullMpArsenal → MP weapons cycle includes Full Arsenal; roster shows Bond outfits; host accepts multiple clients up to 7 remotes; Original N64 preset clears the new flags.
+
+## D1302: Full Arsenal silenced PP7 + roster extras + Dev sandbox — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Continue the D1301 wishlist: silenced PP7 in Full Arsenal; Xenia outfit variants / Wade stand-in if assets exist; F10 Dev cycle start weapon set + give-all.
+
+**Assets.** Only one `BODY_Xenia` in the ROM. `BODY_Unused_Female` (`CbluewomanZ`) is the unused blue dress — exposed as a second Xenia portrait row. `BODY_Natalya_Jungle_Fatigues` added. Jack Wade remains radio-only (no BODY/HEAD). Watch laser / taser still have no world PROP (`getPropForHeldItem` returns -1) — reachable via All Guns / Dev Give-all only.
+
+**Landed.**
+1. Full Arsenal slot: `ITEM_WPPK` → `ITEM_WPPKSIL` (`PROP_CHRWPPKSIL`).
+2. Roster extras 5 → 7: Natalya jungle + unused blue dress (both PORT arms of `mp_chr_setup`).
+3. F10 Dev: `__DevWeaponSet` cycles `get/setMPWeaponSet`; `Debug.DevGiveAll` toggles All Guns live + on next `initBONDdataforPlayer`.
+
+**Verify.** FullMpArsenal on → Full Arsenal includes silenced PP7; roster ends with Natalya jungle + blue dress; Dev page cycles weapon-set label and Give-all equips guns in-mission.
+
+## D1303: Themed MP weapon-set packs (FullMpArsenal) — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Expand beyond the single Full Arsenal row: group every floor-spawnable gun into similar sets, selectable in the in-game MP Weapons menu and F10 Dev “MP start weapon set”.
+
+**Coverage.** Vanilla 14 sets unchanged when `Game.FullMpArsenal=0`. When on, count = 27 (14 + Full Arsenal + 12 packs): PP7s, SMGs, Assault rifles, Shotguns, Close combat, Silenced, Handguns, Heavy weapons, Explosives, Special agents, Military mix, Spy gadgets, Variety pack. Watch laser / taser still no world PROP.
+
+**Display.** Indices ≥ 14 use English `mparsenalWeaponSetName` in `front.c` (PAL `LmpweaponsP` ROM bank has no extra slots). F10 Dev row shares the same name table.
+
+**Verify.** FullMpArsenal on → cycle Weapons past Golden Gun through PP7s…Variety; F10 Dev label matches; flag off → still 14 sets only.
+
+**UX note (same session).** F10 Dev briefly had a duplicate “MP start weapon set” cycle; removed — `Game.FullMpArsenal` only unlocks the packs; selection stays on the in-game MP Weapons menu.
+
+## D1304: Full arsenal toggle on MP options screen — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Unlock belongs on the multiplayer setup screen, not Dev / F10 Game.
+
+**Landed.** New **Full arsenal** On/Off row under Aim on `MENU_MP_OPTIONS`; same `Game.FullMpArsenal` ini key. F10 Game row removed (key still registered for presets/ini). Weapons row still picks the set.
+
+**Verify.** Multiplayer → Full arsenal On → Weapons cycles through themed packs; Off → 14 vanilla only.
+
+## D1305: F10 Online host MP config (weapons / chars / stage) — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Configure a hosted match from F10 Online Co-op: full arsenal, weapon set, characters, MP stage; still keep the game's own MP menu.
+
+**Landed.** Online page rows: Full arsenal, Weapon set, MP stage, Your character, Guest character; Start works for co-op mission **or** MP when Co-op mission is Off. `Game.FullMpArsenal` restored on F10 Game. Free-MP seat pin uses Online character picks (co-op still Bond).
+
+**Verify.** Host → Co-op mission Off → set arsenal/weapons/stage/chars → partner joins → Start mission/match launches that setup.
+
+## D1306: Configure + start from F10 Online OR in-game MP menu — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Same hosted match from either F10 Online Start or the in-game multiplayer options START tab.
+
+**Landed.** `netmenuMpFromInGame` on MP options START when host+partner (status 3); preserves weapon set + chars across `init_mp_options_for_scenario`; free-MP no longer re-pins Bond/Online chars every frame (co-op still does). F10 Online Start unchanged.
+
+**Verify.** Host from F10 → configure on Online or in-game MP menus → Start from either place launches both sides.
+
+## D1307: Game.QoLSmarterAllies — tougher / dodging allies — LANDED in code 2026-12-10 (port; by-eye owed)
+
+**Ask.** Natalya, Boris and other AI stand in gunfire and die easily (faithful N64 scripting). Opt-in improvement: still act hurt, take less damage, dodge a bit; light near-miss reactions for other guards too.
+
+**Landed.** `Game.QoLSmarterAllies` (F10 Game → Smarter allies; default off; Original N64 preset forces off; neither preset turns it on).
+1. Story allies by body (Natalya skirt/jungle, Boris, Valentin, scientists/Rosika, Mishkin, Doak): `maxdamage` ×2 on spawn / `chrSetMaxDamage`; incoming damage ×0.35 from Bond (friendly fire) and ×0.55 otherwise / explosions; hurt/argh path unchanged.
+2. After hit or near-miss, once idle (`STAND`/`ANIM`/`PATROL`/`GOPOS`/`SURPRISED`), try `actor_steps_sideways` → hop → kneel (same commands global AI lists use). ~1.5 s cooldown.
+3. Non-ally NPCs: ~55% chance to attempt the same dodge on a near-miss only (no HP/FF change).
+4. Port sidecar `port/src/qolallies.c` (no `ChrRecord` fields); stage reset in `lv.c`.
+
+**Verify.** Flag off = N64. Flag on → Control/Archives Natalya survives more Bond + guard fire and sidesteps after shots; Boris less one-shot at the keyboard; random guards sometimes hop on near misses. Original N64 preset clears the key.

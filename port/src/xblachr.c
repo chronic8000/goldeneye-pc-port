@@ -641,9 +641,39 @@ struct XbcBody {
 
 static struct XbcBody s_bodies[XBC_MAXBODIES];
 static int s_nbodies;
+static int s_bindStage = -1;
 static uint8_t *s_ring;
 static size_t s_ringAt;
 static int s_charsOn = -1;
+
+/* D1003: model headers GoldenEye loads as copies (the intro's Bond: the body
+ * into the hand's header, the head into the gun buffer, bondview2.c) stand
+ * for their originals, which the HD build is keyed by. A copy counts only
+ * while it still holds what was loaded into it - the hand's header takes
+ * every gun afterwards */
+#define XBC_MAXCOPIES 8
+static struct { const void *copy, *orig; ModelFileHeader snap; } s_copies[XBC_MAXCOPIES];
+static int s_copyAt;
+
+extern s32 lvlGetCurrentStageToLoad(void);
+
+/* D1213 / D1255: a model header address from the previous stage can land on a
+ * different character file after the stage bank resets — HD skinning then
+ * follows the wrong bind pose ("shovel" faces). Drop the body cache; meshes
+ * rebuild from CAFF on next draw (arena/ring still hold prior data harmlessly). */
+void xblaChrRebindOnStageChange(void)
+{
+    const int stage = (int)lvlGetCurrentStageToLoad();
+
+    if (stage == s_bindStage)
+        return;
+    s_bindStage = stage;
+    memset(s_bodies, 0, sizeof(s_bodies));
+    s_nbodies = 0;
+    /* Copies of headers are also stage-local (intro Bond, etc.). */
+    memset(s_copies, 0, sizeof(s_copies));
+    s_copyAt = 0;
+}
 
 static int charsWanted(void)
 {
@@ -664,15 +694,6 @@ static void *ringAlloc(size_t n)
     s_ringAt += n;
     return s_ring + s_ringAt - n;
 }
-
-/* D1003: model headers GoldenEye loads as copies (the intro's Bond: the body
- * into the hand's header, the head into the gun buffer, bondview2.c) stand
- * for their originals, which the HD build is keyed by. A copy counts only
- * while it still holds what was loaded into it - the hand's header takes
- * every gun afterwards */
-#define XBC_MAXCOPIES 8
-static struct { const void *copy, *orig; ModelFileHeader snap; } s_copies[XBC_MAXCOPIES];
-static int s_copyAt;
 
 void xblaChrNoteCopy(const void *copy, const void *orig)
 {
@@ -2224,6 +2245,7 @@ void *xblaChrNodeGdl(const void *modelv, const void *nodev, const void *origv, c
         xbcCensus(model);
     if (!model || !model->obj || !charsWanted())
         return NULL;
+    xblaChrRebindOnStageChange();   /* D1213 / D1255 */
     key = xbcCanon(model->obj);
     gSPEndDisplayList(&empty[0]);   /* always the same command; a body the self-test built never passed the build below */
     xbcBuildAllOnce();

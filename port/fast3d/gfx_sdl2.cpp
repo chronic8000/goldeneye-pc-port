@@ -366,6 +366,30 @@ static void gfx_sdl_init(const struct GfxWindowInitSettings *set) {
         }
     }
     SDL_ShowWindow(wnd);
+    /* D1294: bring the new window forward. Launches from a terminal / IDE /
+     * explorer often leave it buried under the parent; SDL_RaiseWindow alone
+     * is not enough on Windows when we do not already own the foreground. */
+    SDL_RaiseWindow(wnd);
+#if defined(_WIN32)
+    {
+        SDL_SysWMinfo wi;
+        SDL_VERSION(&wi.version);
+        if (SDL_GetWindowWMInfo(wnd, &wi)) {
+            HWND hwnd = wi.info.win.window;
+            HWND fg = GetForegroundWindow();
+            DWORD fgTid = 0;
+            DWORD ourTid = GetCurrentThreadId();
+            if (fg)
+                GetWindowThreadProcessId(fg, &fgTid);
+            if (fgTid && fgTid != ourTid)
+                AttachThreadInput(fgTid, ourTid, TRUE);
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if (fgTid && fgTid != ourTid)
+                AttachThreadInput(fgTid, ourTid, FALSE);
+        }
+    }
+#endif
     // D566: SDL2 starts with text input enabled; with it on, Steam's Game Mode
     // treats the window as wanting its virtual keyboard. Keys still arrive as
     // SDL_KEYDOWN (bindings, menus), which is all the port reads.
@@ -552,6 +576,15 @@ extern "C" void gfx_sdl_park_for_exit(void) {
             finish();
         }
         SDL_GL_MakeCurrent(NULL, NULL);
+    }
+}
+
+/* D1294: hide the window as soon as quit is requested so the user does not
+ * stare at a frozen frame while the render thread glFinish/es and parks.
+ * Safe from the host thread (window creator). */
+extern "C" void gfx_sdl_hide_for_exit(void) {
+    if (wnd) {
+        SDL_HideWindow(wnd);
     }
 }
 

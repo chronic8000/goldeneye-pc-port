@@ -90,12 +90,15 @@ and the D-pad strafes, as on the N64.
 
 **Split-screen:** pick Multiplayer from the main menu. With one controller,
 keyboard/mouse is player 1 and the controller is player 2; with two or more
-controllers, the controllers take players 1–4 (`Input.MPMode` in `ge007.ini`
-changes this). A controller unplugged mid-match keeps its player when
-plugged back in. Keyboard/mouse plus a single controller can complete the
-multiplayer character select (keyboard is player 1, the pad is player 2).
-After both players lock a character, Start confirms and continues; B or
-Escape unlocks a seat so a different character can be chosen.
+controllers, the controllers take players 1–4. Seat mapping is under
+Controller → Split-screen seats (`Input.MPMode`: Auto, Pads only, or KBM as
+P1). A controller unplugged mid-match keeps its player when plugged back in.
+Keyboard/mouse plus a single controller can complete the multiplayer
+character select (keyboard is player 1, the pad is player 2). After both
+players lock a character, Start confirms and continues; B or Escape unlocks
+a seat so a different character can be chosen. Local split-screen remains
+up to four players; online builds can host more seats (up to eight) with one
+view per machine.
 
 **Options overlay with a controller** (also how it works on the Deck):
 **Select** opens it. The D-pad or left stick moves between rows, and
@@ -240,8 +243,11 @@ NoBondHitstun = 0
 BodiesStay = 0
 EndlessDeathCam = 0
 CutContent = 0
+FullMpArsenal = 0
+MpDualWield = 0
 QoLExplosionLimit = 0
 QoLXluSort = 0
+QoLSmarterAllies = 0
 ```
 
 | Row (F10) | What it does |
@@ -251,8 +257,17 @@ QoLXluSort = 0
 | Bodies stay | Dead bodies remain in the level. |
 | Endless death camera | Loops the death replay like 007 Plus. |
 | MP cut content | Adds the two cut multiplayer maps the cartridge already has setups for (Statue Park and Cradle), the extended multiplayer roster, and a paged stage select. The other six cut maps are not in the build. |
+| MP dual-wield | Allows dual-wielding in multiplayer when All Guns is active (the N64 limited that to solo). |
 | Raise explosion limit | The original game has a pool of 6 simultaneous explosions; in a heavy firefight your own bullet impacts fill it and the game silently skips turret and grenade explosions. This raises it. Applies from the next level you load. |
 | Sort see-through walls | Draws railings, grates and panes far to near, so a farther one no longer shows on top of a nearer one (Cradle's catwalks show it most). |
+| Smarter allies | Story allies (Natalya, Boris, Valentin, scientists, and similar) keep more health, take less damage from you and from enemies (they still flinch when hit), and sidestep or kneel after gunfire. Other guards sometimes sidestep a near miss. Off under the Original N64 preset. |
+
+**Full arsenal / themed weapon packs** can be turned on from F10 Game (**MP full
+arsenal**), F10 Online Co-op (**Full arsenal**), or the multiplayer setup screen
+(**Full arsenal** below Aim). With it on, the Weapons menu (game MP setup or
+Online **Weapon set**) includes the themed packs. Online Co-op also lets the host
+pick **MP stage**, **Your character**, and **Guest character**, then **Start
+mission / match** (set Co-op mission to Off for free multiplayer).
 
 The `QoL*` rows fix limits and artefacts of the original game itself (1964 and
 real hardware show them too). The enemy knockback / flinching rows

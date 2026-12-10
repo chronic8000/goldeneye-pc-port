@@ -27,6 +27,7 @@
 #include "system.h"
 #include "net/net.h"
 #include "net/netplay.h"   /* D1056: the P1 payload handlers (MOVE/STATE) */
+#include "net/netplay_players.h" /* D1301: NET_PLAYER_CAPACITY */
 #include "net/sha256.h"
 #include "net/coopdoor.h"   /* D1076 (R1): the door wire handlers */
 #include "net/coopmode.h"   /* D1091 (R4): COOP_OBJ / MISSION_END handlers */
@@ -58,11 +59,12 @@ static int          s_localIdSet = 0;
 static struct netRomIdentity s_pendingId; /* client: identity to hand over */
 static int          s_pendingIdSet = 0;
 
-/* D1056: the server's accepted peer (the one whose ROM-identity CONNECT
- * was accepted). The netplay layer polls netServerPeerConnected() for the
- * pre-game wait and the mid-game disconnect detection. */
-static ENetPeer     *s_serverPeer = NULL;
-static int           s_serverPeerConnected = 0;
+/* D1056 / D1301: accepted session peers (ROM-identity CONNECT). Co-op v1
+ * used a single peer; Full-MP wave keeps up to NET_PLAYER_CAPACITY-1 remotes
+ * (host is seat 0). netplay polls netServerPeerConnected() / PeerCount. */
+#define NET_MAX_SESSION_PEERS (NET_PLAYER_CAPACITY - 1)
+static ENetPeer     *s_serverPeers[NET_MAX_SESSION_PEERS];
+static int           s_serverPeerCount = 0;
 
 /* The recon's rate cap (port-net §2.2: 128 KiB/s both ways); ENet 0 = the
  * unlimited default. What the cap actually does, measured in the vendored copy
@@ -298,9 +300,41 @@ static int netIdMatch(const struct netRomIdentity *srv,
 #define NET_MAX_UNAUTH_LOGS 8
 static unsigned s_unauthLogged = 0;
 
+static int netServerPeerSlot(ENetPeer *peer)
+{
+    int i;
+    if (!peer)
+        return -1;
+    for (i = 0; i < s_serverPeerCount; i++) {
+        if (s_serverPeers[i] == peer)
+            return i;
+    }
+    return -1;
+}
+
+static int netServerAddPeer(ENetPeer *peer)
+{
+    if (!peer || s_serverPeerCount >= NET_MAX_SESSION_PEERS)
+        return -1;
+    if (netServerPeerSlot(peer) >= 0)
+        return netServerPeerSlot(peer);
+    s_serverPeers[s_serverPeerCount] = peer;
+    return s_serverPeerCount++;
+}
+
+static void netServerRemovePeer(ENetPeer *peer)
+{
+    int i = netServerPeerSlot(peer);
+    if (i < 0)
+        return;
+    s_serverPeers[i] = s_serverPeers[s_serverPeerCount - 1];
+    s_serverPeers[s_serverPeerCount - 1] = NULL;
+    s_serverPeerCount--;
+}
+
 static int netServerSessionPeer(ENetPeer *peer, u16 kind)
 {
-    if (peer != NULL && peer == s_serverPeer)
+    if (netServerPeerSlot(peer) >= 0)
         return 1;
     if (s_unauthLogged < NET_MAX_UNAUTH_LOGS) {
         char who[64];
@@ -311,7 +345,7 @@ static int netServerSessionPeer(ENetPeer *peer, u16 kind)
             snprintf(who, sizeof(who), "(no peer)");
         sysLogPrintf(LOG_WARNING,
             "NET: dropping kind %u from a peer outside the session (%s): this host applies "
-            "game state only for the peer that completed the ROM-identity handshake "
+            "game state only for peers that completed the ROM-identity handshake "
             "(session kept; further such drops logged up to %d times)",
             (unsigned)kind, who, NET_MAX_UNAUTH_LOGS);
     }
@@ -360,13 +394,19 @@ static void netServerHandleReceive(ENetPeer *peer, const u8 *data, size_t n)
                 if (pkt)
                     enet_peer_send(peer, NET_CHANNEL_RELIABLE, pkt);
             }
-            sysLogPrintf(LOG_NOTE,
-                "NET: handshake accepted: %s (region=%s file=%.40s "
-                "size=%lu sha256 match)", who, s_localId.region,
-                s_localId.romName, (unsigned long)s_localId.size);
-            /* D1056: this peer is the netplay session's client. */
-            s_serverPeer = peer;
-            s_serverPeerConnected = 1;
+            if (netServerPeerSlot(peer) < 0 && s_serverPeerCount >= NET_MAX_SESSION_PEERS) {
+                snprintf(reason, sizeof(reason),
+                         "session full (%d remote seats)", NET_MAX_SESSION_PEERS);
+                netSendRefuse(peer, reason);
+                return;
+            }
+            {
+                int slot = netServerAddPeer(peer);
+                sysLogPrintf(LOG_NOTE,
+                    "NET: handshake accepted: %s seat=%d/%d (region=%s file=%.40s "
+                    "size=%lu sha256 match)", who, slot + 1, NET_MAX_SESSION_PEERS,
+                    s_localId.region, s_localId.romName, (unsigned long)s_localId.size);
+            }
         }
         break;
 
@@ -668,9 +708,8 @@ static void netServerEvent(ENetEvent *ev)
             char who[64];
             netAddrStr(&ev->peer->address, who, sizeof(who));
             sysLogPrintf(LOG_NOTE, "NET: client disconnected: %s", who);
-            if (ev->peer == s_serverPeer) {
-                s_serverPeer = NULL;
-                s_serverPeerConnected = 0;
+            if (netServerPeerSlot(ev->peer) >= 0) {
+                netServerRemovePeer(ev->peer);
             }
             break;
         }
@@ -782,8 +821,12 @@ void netDeinit(void)
     s_refuseReason[0] = 0;
     s_localIdSet = 0;
     s_pendingIdSet = 0;
-    s_serverPeer = NULL;
-    s_serverPeerConnected = 0;
+    {
+        int i;
+        for (i = 0; i < NET_MAX_SESSION_PEERS; i++)
+            s_serverPeers[i] = NULL;
+        s_serverPeerCount = 0;
+    }
 }
 
 int netHostStart(u16 port)
@@ -1003,49 +1046,61 @@ int netClientSendRawUnreliable(const void *data, u32 len)
 int netServerSendRaw(u8 channel, const void *data, u32 len)
 {
     ENetPacket *pkt;
+    int i, ok = 0;
 
     if (channel >= NET_CHANNEL_COUNT)
         return -1;
-    if (!s_serverPeer) {
+    if (s_serverPeerCount <= 0) {
         sysLogPrintf(LOG_NOTE, "NET: netServerSendRaw with no connected peer; dropped");
         return -1;
     }
 
-    pkt = enet_packet_create(data, len, ENET_PACKET_FLAG_RELIABLE);
-    if (!pkt) {
-        sysLogPrintf(LOG_NOTE, "NET: enet_packet_create failed (len %u)", (unsigned)len);
-        return -1;
+    for (i = 0; i < s_serverPeerCount; i++) {
+        pkt = enet_packet_create(data, len, ENET_PACKET_FLAG_RELIABLE);
+        if (!pkt) {
+            sysLogPrintf(LOG_NOTE, "NET: enet_packet_create failed (len %u)", (unsigned)len);
+            continue;
+        }
+        if (enet_peer_send(s_serverPeers[i], channel, pkt) != 0) {
+            enet_packet_destroy(pkt);
+            sysLogPrintf(LOG_NOTE, "NET: enet_peer_send (reliable) failed seat %d", i + 1);
+            continue;
+        }
+        ok = 1;
     }
-    if (enet_peer_send(s_serverPeer, channel, pkt) != 0) {
-        enet_packet_destroy(pkt);
-        sysLogPrintf(LOG_NOTE, "NET: enet_peer_send (reliable) failed");
-        return -1;
-    }
-    return 0;
+    return ok ? 0 : -1;
 }
 
 int netServerSendRawUnreliable(const void *data, u32 len)
 {
     ENetPacket *pkt;
-    if (!s_serverPeer) {
+    int i, ok = 0;
+    if (s_serverPeerCount <= 0) {
         sysLogPrintf(LOG_ERROR, "NET: server send with no accepted peer");
         return -1;
     }
-    pkt = enet_packet_create(data, len, 0);
-    if (!pkt)
-        return -1;
-    if (enet_peer_send(s_serverPeer, NET_CHANNEL_UNRELIABLE, pkt) < 0) {
-        enet_packet_destroy(pkt);
-        return -1;
+    for (i = 0; i < s_serverPeerCount; i++) {
+        pkt = enet_packet_create(data, len, 0);
+        if (!pkt)
+            continue;
+        if (enet_peer_send(s_serverPeers[i], NET_CHANNEL_UNRELIABLE, pkt) < 0) {
+            enet_packet_destroy(pkt);
+            continue;
+        }
+        ok = 1;
     }
-    return 0;
+    return ok ? 0 : -1;
 }
 
-/* D1056: 1 while an accepted client is connected (set on the handshake
- * accept, cleared on disconnect / teardown). */
+/* D1056 / D1301: 1 while at least one accepted client is connected. */
 int netServerPeerConnected(void)
 {
-    return s_serverPeerConnected;
+    return s_serverPeerCount > 0;
+}
+
+int netServerPeerCount(void)
+{
+    return s_serverPeerCount;
 }
 
 void netPoll(void)

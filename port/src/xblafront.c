@@ -13,6 +13,7 @@
 #include "xblacaff.h"
 #include "xblaprops.h"
 #include "xbla.h"
+#include "xblatexfix.h"
 
 extern void *malloc(size_t);
 extern void free(void *);
@@ -26,7 +27,7 @@ extern u32 D_02004FE8[];
 extern u32 D_02005FF0[];
 
 #define XB_BLOOD_FRAMES 41
-#define XB_FRONT_STAMP_VER "xbla-front 2"
+#define XB_FRONT_STAMP_VER "xbla-front 4"
 
 /* Pack PNG dir beside the exe (same as the importer). */
 static const char *frontOut(void)
@@ -74,27 +75,6 @@ static const struct {
     { 2695, "bg/where" },            /* IMAGE_MP_RANDOM */
 };
 
-/* XBLA attract/barrel paints the outside of the swirl as solid chroma green
- * (~#01FF00, ~57% of the tex). The 360 path keyed that out. N64 SELECT FILE
- * is not solid black behind the swirl — title2.c modulates an I8 barrel over
- * a vertical grey gradient (front.c: 0x14→0x32). Key chroma to alpha=0 so the
- * HD swirl can XLU over that same gradient. */
-static void keyAttractChroma(uint8_t *rgba, int w, int h)
-{
-    int i, n = w * h;
-
-    for (i = 0; i < n; i++) {
-        uint8_t *p = rgba + i * 4;
-        /* Slightly soft threshold catches the green fringe at the swirl edge. */
-        if (p[1] > 160 && p[0] < 100 && p[2] < 100 && p[1] > p[0] + 60 && p[1] > p[2] + 60) {
-            p[0] = 0;
-            p[1] = 0;
-            p[2] = 0;
-            p[3] = 0;
-        }
-    }
-}
-
 static int loadFirstTex(const char *path, struct FrontPic *out, int keyChroma)
 {
     struct XbCaff c;
@@ -116,7 +96,7 @@ static int loadFirstTex(const char *path, struct FrontPic *out, int keyChroma)
     if (!rgba)
         return 0;
     if (keyChroma)
-        keyAttractChroma(rgba, t.w, t.h);
+        xbtfKeyAttractChroma(rgba, t.w, t.h);
     tn = texpackHostAdd(rgba, t.w, t.h);
     stand = tn >= 0 ? (uint16_t *)malloc(32 * 32 * 2) : NULL;
     if (!stand) {
@@ -151,6 +131,17 @@ static uint8_t *decodeFirstRgba(const char *path, int *ow, int *oh)
     *ow = t.w;
     *oh = t.h;
     xbcaffFree(&c);
+    return rgba;
+}
+
+/* files/texture/*.rba: XBLA stores bottom row first (orient 1 in xbla_match);
+ * N64 / texpack PNG expect top row first (same as xbla.c xbOrient bit0). */
+static uint8_t *decodePackIconRgba(const char *path, int *ow, int *oh)
+{
+    uint8_t *rgba = decodeFirstRgba(path, ow, oh);
+
+    if (rgba)
+        xbtfFlipVertical(rgba, *ow, *oh);
     return rgba;
 }
 
@@ -275,11 +266,12 @@ static void exportIcons(const char *files)
 
         for (i = 0; i < (int)(sizeof(s_icons) / sizeof(s_icons[0])); i++) {
             snprintf(path, sizeof(path), "%s/texture/%s/default.rba", files, s_icons[i].rel);
-            rgba = decodeFirstRgba(path, &w, &h);
+            rgba = decodePackIconRgba(path, &w, &h);
             if (!rgba) {
                 sysLogPrintf(LOG_WARNING, "xblafront: icon %s missing", s_icons[i].rel);
                 continue;
             }
+            xbtfKeyAttractChroma(rgba, w, h);
             snprintf(out, sizeof(out), "%s/%04d.png", frontOut(), s_icons[i].texnum);
             if (xblaWritePng(out, rgba, w, h))
                 n++;

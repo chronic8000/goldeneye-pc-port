@@ -162,6 +162,7 @@ struct XlgRoom {
 
 static int s_stage = -2;         /* stage the build below is for */
 static int s_built;              /* 1 built, -1 failed / not on the route */
+static int s_texAuditDropped, s_texAuditNserved, s_texAuditNtris, s_texAuditBuilt;
 static int s_nrooms;
 static struct XlgRoom *s_rooms;
 /* D919: the stand-in addresses of the cut-out and translucent pictures (Dab
@@ -323,7 +324,7 @@ static void fileTrisOf(void *ctx, int32_t r, void (*fn)(void *arg, const float v
  * Pictures and leaves
  * ------------------------------------------------------------------------- */
 
-struct XlgBind { void **stand; const uint8_t *water; };
+struct XlgBind { void **stand; const uint8_t *water; const uint8_t *clampU; };
 
 /* D922, Dab gewater.c: GoldenEye's moving water (1508 Caverns, 1511 Dam) on
  * the release's water pictures. GoldenEye's own tick (unk_092E50.c
@@ -379,7 +380,8 @@ static int bindStandin(void *ctx, struct XblLeaf *l, int32_t tex, int clampV, in
     /* Dab gebeanstage.c:1430: the tile on, full scale, per picture */
     xblLeafEmit(l, alpha ? 0xBB002801u : 0xBB003001u, 0xFFFFFFFFu);
     gDPLoadTextureBlock(g++, b->stand[tex], G_IM_FMT_RGBA, G_IM_SIZ_16b, 32, 32, 0,
-                        G_TX_WRAP, clampV ? G_TX_CLAMP : G_TX_WRAP, 5, 5, G_TX_NOLOD, G_TX_NOLOD);
+                        b->clampU && b->clampU[tex] ? G_TX_CLAMP : G_TX_WRAP, clampV ? G_TX_CLAMP : G_TX_WRAP,
+                        5, 5, G_TX_NOLOD, G_TX_NOLOD);
     for (q = tmp; q < g; q++)
         xblLeafEmit(l, (uintptr_t)q->words.w0, (uintptr_t)q->words.w1);
     if (!b->water || !b->water[tex] || !s_waterGdl)
@@ -493,7 +495,7 @@ static struct {
     uint32_t meshTris;
     struct XbmTri *tris;
     void **stand;
-    uint8_t *alpha, *soft, *clampV, *edgeOk, *waterPic;
+    uint8_t *alpha, *soft, *clampV, *clampU, *edgeOk, *waterPic, *glassPic;
     int16_t *clampShift;
     int32_t *edgeFirst, *edgeLast;
     struct XblvFile f;
@@ -506,6 +508,7 @@ static void freeKeep(void)
 {
     if (s_keep.valid || s_keep.tris) {
         free(s_keep.tris); free(s_keep.stand); free(s_keep.alpha); free(s_keep.soft); free(s_keep.clampV);
+        free(s_keep.clampU); free(s_keep.glassPic);
         free(s_keep.edgeOk); free(s_keep.waterPic); free(s_keep.clampShift); free(s_keep.edgeFirst); free(s_keep.edgeLast);
         xblvFileFree(&s_keep.f);
         free(s_keep.ft.tri); free(s_keep.ft.room); free(s_keep.ft.pfirst); free(s_keep.ft.pcount);
@@ -528,8 +531,8 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
     struct XblvFile f = s_keep.f;            /* read only: s_keep owns these */
     struct XlgFileTris ft = s_keep.ft;
     void **stand = s_keep.stand;
-    uint8_t *alpha = s_keep.alpha, *soft = s_keep.soft, *clampV = s_keep.clampV, *edgeOk = s_keep.edgeOk;
-    uint8_t *waterPic = s_keep.waterPic;
+    uint8_t *alpha = s_keep.alpha, *soft = s_keep.soft, *clampV = s_keep.clampV, *clampU = s_keep.clampU;
+    uint8_t *edgeOk = s_keep.edgeOk, *waterPic = s_keep.waterPic, *glassPic = s_keep.glassPic;
     int16_t *clampShift = s_keep.clampShift;
     int32_t *edgeFirst = s_keep.edgeFirst, *edgeLast = s_keep.edgeLast;
     struct { uint32_t n; } m;
@@ -557,16 +560,29 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
         return 0;
     memcpy(tris, s_keep.tris, sizeof(*tris) * (size_t)num);
     memset(clampV, 0, (size_t)ntex + 1);
+    if (clampU)
+        memset(clampU, 0, (size_t)ntex + 1);
     memset(clampShift, 0, sizeof(int16_t) * ((size_t)ntex + 1));
     memset(&pics, 0, sizeof(pics));
     pics.n = ntex;
     pics.alpha = alpha; pics.soft = soft; pics.clampV = clampV; pics.clampShift = clampShift;
+    pics.clampU = clampU;
     pics.edgeOk = edgeOk; pics.edgeFirst = edgeFirst; pics.edgeLast = edgeLast;
 
     /* Dab build() order: takeBackdrop, clampCutouts, (closeDoorGaps: not
      * ported), the mesh's bounds, the grids, the marks, the deal */
     num = xblvTakeBackdrop(tris, num, &f, &bd);
+    if (xblvSkyCardCullCount > 0)
+        sysLogPrintf(LOG_NOTE, "xblalevel: %s: %d sky-card/pillar materials culled or moved to backdrop (%d tris remain) (D1293)",
+                     s_rows[row].dir, xblvSkyCardCullCount, num);
     xbmClampCutouts(tris, num, &pics);
+    /* D1283: room clamp-cards are Dam mountain policy (D1269/D1271). Applying
+     * them to every indoor XBLA stage U-clamped Facility's single-span panels
+     * (24 pictures) and paired with WRAP-period host sampling looked like
+     * featureless teal/grey sealing planes. Props still clamp-card in
+     * xblapropsdraw. */
+    if (s_rows[row].stage == 33)
+        xbmClampCards(tris, num, &pics, glassPic);
     if (ndoors > 0)
         moved = xbdCloseDoorGaps(&tris, &num, &cap, doors, ndoors, &fillers);
     for (i = 0; i < num; i++) {
@@ -685,17 +701,61 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
         goto out;
     s_nrooms = n;
     picLog = GE_ENVFLAG("GE_XBROOMLOG");
-    for (r = 1; r < n; r++) {
-        struct XlgRoom *o = &s_rooms[r];
-        struct XblLeaf lo, lx;
-        struct XblLeafParams lp;
-        struct XlgBind bc;
-        int32_t no = 0, nx = 0;
+    {   /* D1263/D1265: one shared vtx scale for every served room. Per-room vs
+         * (D1009) mismatched at shared edges (Bunker 2 snow stitches). The stage
+         * must use the **minimum** per-room safe power-of-two vs — the coarsest
+         * scale that still fits every served room in s16 (maxabs_r * stageVs <
+         * 32000). D1263 used max(vs_r), so a small room's large vs was forced
+         * onto a large outdoor room → clampS16 rejects most tris → void mesh
+         * (Dam). min(vs_r) aligns quantization grids without overflow. */
+        float stageVs = 0.0f;
+        int stageVsSet = 0;
+        const char *cap = GE_ENVSTR("GE_XBVSMAX");
+        const float vsmax = cap ? (float)atoi(cap) : XLG_VS_MAX;
 
-        if (d.listlen[r] == 0) {
-            o->hidden = hidden[r];
-            continue;
+        for (r = 1; r < n; r++) {
+            float maxabs = 1.0f, vs = 1.0f;
+            int32_t ti;
+
+            if (hidden[r] || d.listlen[r] == 0)
+                continue;
+            for (ti = 0; ti < d.listlen[r]; ti++) {
+                const struct XbmTri *tt = &tris[d.lists[r][ti]];
+                int v3, k3;
+
+                for (v3 = 0; v3 < 3; v3++)
+                    for (k3 = 0; k3 < 3; k3++) {
+                        const float a = fabsf(tt->pos[v3][k3] - f.pos[r][k3]) + 3.0f;
+                        maxabs = a > maxabs ? a : maxabs;
+                    }
+            }
+            while (vs < XLG_VS_MAX && vs * 2.0f <= vsmax && maxabs * vs * 2.0f < 32000.0f)
+                vs *= 2.0f;
+            if (!stageVsSet) {
+                stageVs = vs;
+                stageVsSet = 1;
+            } else if (vs < stageVs)
+                stageVs = vs;
         }
+        if (!stageVsSet)
+            stageVs = 1.0f;
+        if (GE_ENVFLAG("GE_XBNOVSCALE"))
+            stageVs = 1.0f;
+        else if (stageVs > 1.0f && GE_ENVFLAG("GE_XBROOMLOG"))
+            sysLogPrintf(LOG_NOTE, "xblalevel: %s: stage vtx write scale 1/%.0f for all served rooms (D1265)", s_rows[row].dir, stageVs);
+        xblLeafUvRetryReset();   /* D1283 */
+        xblLeafDropReset();      /* D1290 */
+        for (r = 1; r < n; r++) {
+            struct XlgRoom *o = &s_rooms[r];
+            struct XblLeaf lo, lx;
+            struct XblLeafParams lp;
+            struct XlgBind bc;
+            int32_t no = 0, nx = 0;
+
+            if (d.listlen[r] == 0) {
+                o->hidden = hidden[r];
+                continue;
+            }
         for (i = 0; i < d.listlen[r]; i++) {
             const int32_t k = d.lists[r][i];
             if (xbmTexIsXlu(&pics, tris[k].tex) || xbmTriFades(&pics, &tris[k]))
@@ -713,35 +773,12 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
         }
         bc.stand = stand;
         bc.water = waterPic;
+        bc.clampU = clampU;
         memset(&lp, 0, sizeof(lp));
         lp.pics = &pics;
         lp.origin = f.pos[r];
-        {   /* D1009: the N64 Vtx holds whole numbers, so a room's corners are rounded to whole room units. On a level
-             * whose room unit is coarse (Statue: a head is 30 units, its triangles 2) that warps every small
-             * triangle while the UVs stay exact - a mosaic face, collapsed slivers. Write the corners at the finest
-             * power of two that still fits an s16 and let the room matrix divide it out (bgroomtrans.c). */
-            float maxabs = 1.0f, vs = 1.0f;
-            int32_t ti;
-            for (ti = 0; ti < d.listlen[r]; ti++) {
-                const struct XbmTri *tt = &tris[d.lists[r][ti]];
-                int v3, k3;
-                for (v3 = 0; v3 < 3; v3++)
-                    for (k3 = 0; k3 < 3; k3++) {
-                        const float a = fabsf(tt->pos[v3][k3] - f.pos[r][k3]) + 3.0f;   /* + a decal's lift */
-                        maxabs = a > maxabs ? a : maxabs;
-                    }
-            }
-            {   /* GE_XBVSMAX=<n>: dev cap on the scale (a bisect), inert unset */
-                const char *cap = GE_ENVSTR("GE_XBVSMAX");
-                const float vsmax = cap ? (float)atoi(cap) : XLG_VS_MAX;
-                while (vs < XLG_VS_MAX && vs * 2.0f <= vsmax && maxabs * vs * 2.0f < 32000.0f)
-                    vs *= 2.0f;
-            }
-            if (GE_ENVFLAG("GE_XBNOVSCALE"))
-                vs = 1.0f;
-            o->vs = vs;
-            lp.vscale = vs;
-        }
+        o->vs = stageVs;
+        lp.vscale = stageVs;
         lp.flipv = 1;                       /* pictures bound bottom row first (Dab) */
         lp.cc[0] = 0xFCFFFE04u; lp.cc[1] = 0xFFFCF3FCu;            /* TEXEL0 only (emit.py) */
         lp.ccAlpha[0] = 0xFCFF9804u; lp.ccAlpha[1] = 0xFFFCFFF8u;  /* alpha TEXEL0 x SHADE */
@@ -767,6 +804,7 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
         }
         xblLeafFree(&lo);
         xblLeafFree(&lx);
+        }
     }
 
     for (i = 0; picLog && i < 256; i++)
@@ -816,10 +854,24 @@ static int geometry(const struct XbdDoorIn *doors, int32_t ndoors)
     }
     if (getenv("GE_XBROOMSDUMP") && *getenv("GE_XBROOMSDUMP"))
         dumpRooms(getenv("GE_XBROOMSDUMP"), (const float (*)[3])f.pos, stand, ntex);
+    s_texAuditDropped = (int)dropped;
+    s_texAuditNserved = nserved;
+    s_texAuditNtris = (int)ntris;
+    s_texAuditBuilt = 1;
     sysLogPrintf(LOG_NOTE, "xblalevel: %s: %u tris, %d pictures (%d keyed), %d file tris in %d rooms; "
                  "backdrop %d (far %d), moved %d; %d rooms served (%d leaf tris, %d dropped), %d hidden, %d kept",
                  s_rows[row].dir, m.n, ntex, nkeyed, ft.n, n - 1, bd.num, d.farOff, d.moved,
                  nserved, ntris, dropped, nhidden, n - 1 - nserved - nhidden);
+    if (GE_ENVFLAG("GE_XBROOMLOG") || xblLeafUvRetryCount() > 0) {
+        int32_t dropPos = 0, dropUv = 0;
+
+        xblLeafDropSnapshot(&dropPos, &dropUv);
+        sysLogPrintf(LOG_NOTE, "xblalevel: %s: %d single-tile negative-UV recenters (D1283)",
+                     s_rows[row].dir, (int)xblLeafUvRetryCount());
+        if (dropped > 0)
+            sysLogPrintf(LOG_NOTE, "xblalevel: %s: leaf drop breakdown pos=%d uv=%d (D1290)",
+                         s_rows[row].dir, (int)dropPos, (int)dropUv);
+    }
     if (getenv("GE_XBROOMSLOG")) {
         for (r = 1; r < n; r++)
             if (s_rooms[r].served)
@@ -863,7 +915,8 @@ static int build(int row, u8 *bgname)
     void **stand = NULL;
     uint8_t *waterPic = NULL, *maskUsed = NULL;
     int32_t *tmask = NULL, *tsrc = NULL, nmask = 0;
-    uint8_t *alpha = NULL, *soft = NULL, *clampV = NULL, *edgeOk = NULL, *blendAll = NULL, *blendAny = NULL, *hidden = NULL;
+    uint8_t *alpha = NULL, *soft = NULL, *clampV = NULL, *clampU = NULL, *glassPic = NULL, *edgeOk = NULL;
+    uint8_t *blendAll = NULL, *blendAny = NULL, *hidden = NULL;
     int16_t *clampShift = NULL;
     int32_t *edgeFirst = NULL, *edgeLast = NULL, *opa = NULL, *xlu = NULL;
     int32_t num = 0, ntex = 0, t, r, i, dropped = 0, nserved = 0, nhidden = 0, nkeyed = 0, ntris = 0;
@@ -1047,11 +1100,14 @@ static int build(int row, u8 *bgname)
     /* pictures: Dab's texTile/texAlpha/texSoft + the edge alpha clampCutouts reads */
     stand = (void **)calloc(ntex + 1, sizeof(*stand));
     alpha = (uint8_t *)calloc(ntex + 1, 1); soft = (uint8_t *)calloc(ntex + 1, 1);
-    clampV = (uint8_t *)calloc(ntex + 1, 1); edgeOk = (uint8_t *)calloc(ntex + 1, 1);
+    clampV = (uint8_t *)calloc(ntex + 1, 1); clampU = (uint8_t *)calloc(ntex + 1, 1);
+    glassPic = (uint8_t *)calloc(ntex + 1, 1);
+    edgeOk = (uint8_t *)calloc(ntex + 1, 1);
     blendAll = (uint8_t *)calloc(ntex + 1, 1); blendAny = (uint8_t *)calloc(ntex + 1, 1);
     clampShift = (int16_t *)calloc(ntex + 1, sizeof(int16_t));
     edgeFirst = (int32_t *)calloc(ntex + 1, sizeof(int32_t)); edgeLast = (int32_t *)calloc(ntex + 1, sizeof(int32_t));
-    if (!stand || !alpha || !soft || !clampV || !edgeOk || !blendAll || !blendAny || !clampShift || !edgeFirst || !edgeLast)
+    if (!stand || !alpha || !soft || !clampV || !clampU || !glassPic || !edgeOk || !blendAll || !blendAny || !clampShift
+        || !edgeFirst || !edgeLast)
         goto out;
     memset(blendAll, 1, ntex + 1);
     maskUsed = (uint8_t *)calloc(ntex + 1, 1);
@@ -1101,6 +1157,8 @@ static int build(int row, u8 *bgname)
                 const int keyable = blendAny[ord] && blendAll[ord] && !(m.glass && (uint32_t)ord < m.nglass && (m.glass[ord] & 1));
                 got = xblaPicFromTexEx(&texs[ord], ph && sub >= 0 ? &texs[sub] : NULL, ph && sub < 0 ? (int32_t)paint : -1,
                                        keyable, 1, glass, &pic);
+                if (glass)
+                    glassPic[ord] = 1;
                 nglass += glass;
             }
             if (!got && (blendAny[ord] || maskUsed[ord] || 1))   /* D1012: a picture that will not decode leaves its triangles out */
@@ -1176,6 +1234,8 @@ static int build(int row, u8 *bgname)
     s_keep.alpha = alpha; alpha = NULL;
     s_keep.soft = soft; soft = NULL;
     s_keep.clampV = clampV; clampV = NULL;
+    s_keep.clampU = clampU; clampU = NULL;
+    s_keep.glassPic = glassPic; glassPic = NULL;
     s_keep.clampShift = clampShift; clampShift = NULL;
     s_keep.edgeOk = edgeOk; edgeOk = NULL;
     s_keep.edgeFirst = edgeFirst; edgeFirst = NULL;
@@ -1200,7 +1260,8 @@ out:
     xblvBackdropFree(&bd);
     xblvFileFree(&f);
     free(ft.tri); free(ft.room); free(ft.pfirst); free(ft.pcount);
-    free(stand); free(alpha); free(soft); free(clampV); free(edgeOk); free(blendAll); free(blendAny); free(waterPic);
+    free(stand); free(alpha); free(soft); free(clampV); free(clampU); free(glassPic); free(edgeOk); free(blendAll);
+    free(blendAny); free(waterPic);
     free(maskUsed); free(tmask); free(tsrc);
     free(clampShift); free(edgeFirst); free(edgeLast);
     free(tris);
@@ -1723,4 +1784,12 @@ float portXblaRoomVtxScale(int room)
     if (s_built != 1 || room <= 0 || room >= s_nrooms || (int)lvlGetCurrentStageToLoad() != s_stage || !s_rooms[room].served)
         return 1.0f;
     return s_rooms[room].vs > 0.0f ? s_rooms[room].vs : 1.0f;
+}
+
+void portXblaTexAuditSnapshot(int *dropped, int *nserved, int *ntris, int *built)
+{
+    if (dropped) *dropped = s_texAuditDropped;
+    if (nserved) *nserved = s_texAuditNserved;
+    if (ntris)   *ntris   = s_texAuditNtris;
+    if (built)   *built   = s_texAuditBuilt;
 }

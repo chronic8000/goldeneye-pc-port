@@ -59,6 +59,10 @@ Third-party code vendored into the port layer keeps its own license:
     from the upstream v1.3.17 tag tarball (lsalzman/enet; provenance +
     sha256 in docs/dev/findings.md D1055), built as its own static library
     (CMakeLists.txt) for the co-op netplay layer (port/src/net/, D1055).
+  * port/external/stb/stb_truetype.h - stb_truetype (Sean Barrett et al.,
+    public domain / MIT), used by port/src/introcaption.c (D1297) to rasterize
+    optional local intro-caption fonts under data/fonts/. The TTF itself is
+    not shipped; data/ is gitignored.
 
 Runtime libraries bundled in the downloads (not in this repository) keep
 their own licenses; each license text ships in the download's licenses/ folder:

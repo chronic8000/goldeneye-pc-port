@@ -364,6 +364,12 @@ int portTickOwnsPresentationCadence(void)
 
 static PortThread *portFind(OSThread *t)
 {
+    /* Empty slots keep os == NULL. Never treat a NULL OSThread* as a hit —
+     * N64 osStopThread(NULL) means "current thread", and Rare's -d path calls
+     * osStopThread(RMON_THREAD_ID) with RMON_THREAD_ID==0 (NULL). Matching the
+     * first free slot then wrote t->state through a null pointer (D1279). */
+    if (!t)
+        return NULL;
     for (int i = 0; i < PORT_MAX_THREADS; ++i) {
         if (g_pt[i].os == t) return &g_pt[i];
     }
@@ -689,7 +695,12 @@ void osStartThread(OSThread *t)
 
 void osStopThread(OSThread *t)
 {
-    PortThread *pt = portFind(t);
+    PortThread *pt;
+    /* N64: NULL stops the calling thread. Rare -d does osStopThread(0). On PC
+     * we cannot kill the caller mid-flight; treat it as a documented no-op. */
+    if (!t)
+        return;
+    pt = portFind(t);
     if (!pt) return;
     /* A host thread cannot be killed mid-flight; mark it and let the entry
      * run to completion (game code only stops threads at quiescent points). */

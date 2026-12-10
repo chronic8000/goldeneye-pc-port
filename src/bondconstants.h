@@ -2147,7 +2147,13 @@ typedef enum PORTALFLAGS
 
 #define BLANKSAVEDATA {0, 0, SAVEFLAGS_SET(0,0,BOND_BROSNAN,1), 0x00, 0xFF, 0xFF, DEFAULT_OPTIONS, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
+/* D1301 / D413: PORT raises capacity to 8 for online/local seats. Local
+ * split-screen UI still tops out at 4 viewports; online uses 1 view/machine. */
+#ifdef PORT
+#define MAX_PLAYER_COUNT 8
+#else
 #define MAX_PLAYER_COUNT 4
+#endif
 
 #define FOLDER_INVALID -1
 #define FOLDER1 0x0

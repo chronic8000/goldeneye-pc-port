@@ -45,6 +45,7 @@
 #include "thread_config.h"
 #include "moddrop.h"   /* D1046: a mod dropped on the exe */
 #include "modvalidate.h" /* D1050: GE_MODVALIDATE_SELFTEST */
+#include "devmenu.h"   /* D1279 */
 #ifdef GE_ONLINE
 #include "net/net.h" /* D1055: GE_NETPROBE netplay probe */
 #include "net/netplay.h" /* D1056: the pre-game 2P session */
@@ -90,7 +91,12 @@ static void portPrintHelp(const char *argv0)
            "                    memory pools are auto-injected)\n"
            "  --mod <name>      play a prepared drop-in mod from\n"
            "                    data/mods/<name>/ (tools_pc/modprepare.py;\n"
-           "                    no flag = the F10 Game > Mod choice)\n\n"
+           "                    no flag = the F10 Game > Mod choice)\n"
+           "  --devmenu         enable the F10 DEV page (or GE_DEVMENU=1 /\n"
+           "                    Debug.DevMenu=1). Not the Rare Indy menu.\n"
+           "  -d                Rare Indy leftover debug token (safe on PC)\n"
+           "  GE_DEBUGMENU=1    Rare leftover in-game debug menu (C-Up+C-Down;\n"
+           "                    NTSC/JPN LEFTOVERDEBUG builds only, not PAL)\n\n"
            "config: ge007.ini in the data dir (written on first run).\n\n"
            "solo levels (-level_XX):\n", argv0 ? argv0 : "ge007");
     for (size_t i = 0; i < sizeof(kSoloLevels) / sizeof(kSoloLevels[0]); ++i) {
@@ -247,7 +253,11 @@ int main(int argc, char **argv)
      * AFTER the load (hardware-detected, once per ini, only while the display
      * keys are untouched), so a first launch from Desktop Mode no longer
      * skips it for good. */
+    /* D1279: register Debug.Dev* before load so ge007.ini can enable the F10
+     * DEV page; CLI/env override runs in devmenuInit after the load. */
+    devmenuRegisterConfig();
     configLoad();
+    devmenuInit();
     videoApplySteamDeckPreset();
     updateCheckStart();   /* opt-in (Game.CheckUpdates, default off); no-op otherwise */
     xblaInit();           /* XBLA HD textures: added-content/ -> mods/xbla/textures (only if Video.TexturePack=xbla) */
@@ -270,7 +280,10 @@ int main(int argc, char **argv)
      *     (fileGetIsCheatUnlocked, fileIsStageUnlockedAtDifficulty); the
      *     save is never patched. */
     portAllUnlockedApply();
-    portExtendedMpRosterApply();
+    {
+        extern void mparsenalApply(void);
+        mparsenalApply();   /* D1301: roster + FullMpArsenal (includes CutContent apply) */
+    }
 
     /* 1b. Mod-loader M1: a --mod <name> selects a prepared mod (C3' design).
      *     Must run before romdataInit() so the cart-base reservation sizes
